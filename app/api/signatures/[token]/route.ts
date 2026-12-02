@@ -1,4 +1,5 @@
-import {agencySender,emailUrl,emailCard,emailDate,signedFilename} from "@/lib/transactional-email";
+import {certificateId,signatureTimestamp,signatureLegalText} from "@/lib/signature-metadata";
+import {agencySender,emailUrl,emailCard,signedFilename} from "@/lib/transactional-email";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
@@ -24,7 +25,7 @@ export async function GET(_request:Request,{params}:Context){
  const {data:signature}=row.signature_path?await storage.createSignedUrl(row.signature_path,300):{data:null};
  const {data:branding}=await getSupabaseAdmin().from("agency_settings").select("agency_name,logo_url,brand_color").eq("owner_id",row.owner_id).maybeSingle();
  const {data:evidence}=row.signed_at?await getSupabaseAdmin().from("signature_events").select("document_sha256").eq("signature_request_id",row.id).eq("event_type","signed").limit(1).maybeSingle():{data:null};
- return NextResponse.json({signer_email:row.signed_at?row.signer_email:null,certificate_id:row.signed_at?"SDD-"+row.id:null,document_sha256:evidence?.document_sha256||null,agency_name:branding?.agency_name||"Your Agency",agency_logo:branding?.logo_url||null,brand_color:branding?.brand_color||"#4f46e5",title:row.title,signer_name:row.signer_name,original_name:row.original_name,pdf_url:pdf?.signedUrl??null,signature_url:signature?.signedUrl??null,signed_at:row.signed_at,pages},{headers:{"Cache-Control":"no-store, private","Referrer-Policy":"no-referrer"}});
+ return NextResponse.json({signer_email:row.signed_at?row.signer_email:null,certificate_id:row.signed_at?certificateId(row.id):null,document_sha256:evidence?.document_sha256||null,agency_name:branding?.agency_name||"Your Agency",agency_logo:branding?.logo_url||null,brand_color:branding?.brand_color||"#4f46e5",title:row.title,signer_name:row.signer_name,original_name:row.original_name,pdf_url:pdf?.signedUrl??null,signature_url:signature?.signedUrl??null,signed_at:row.signed_at,pages},{headers:{"Cache-Control":"no-store, private","Referrer-Policy":"no-referrer"}});
 }
 export async function POST(request:Request,{params}:Context){
  const {token}=await params;
@@ -74,24 +75,22 @@ export async function POST(request:Request,{params}:Context){
   });
   evidenceSaved=!auditError;
  }
+ const db=getSupabaseAdmin();
+ const {data:branding}=await db.from("agency_settings").select("agency_name").eq("owner_id",row.owner_id).maybeSingle();
+ const agencyName=String(branding?.agency_name||"Your Agency").trim()||"Your Agency";
  let pdfReady=false;
  let completedPdf:Buffer|null=null;
- try {const result=await ensureSignedPdf({...row,signature_page:null,signature_x:null,signature_y:null,signature_width:null,signature_height:null,signature_path:path,signed_at:signedAt});completedPdf=result.bytes;pdfReady=true;const {error:recordError}=await getSupabaseAdmin().from("signature_requests").update({completed_pdf_path:result.path}).eq("id",row.id);if(recordError)console.error("Could not record completed PDF path",recordError);}catch(error){console.error("Completed PDF generation failed",error);}
+ try {const result=await ensureSignedPdf({...row,agency_name:agencyName,signature_page:null,signature_x:null,signature_y:null,signature_width:null,signature_height:null,signature_path:path,signed_at:signedAt});completedPdf=result.bytes;pdfReady=true;const {error:recordError}=await getSupabaseAdmin().from("signature_requests").update({completed_pdf_path:result.path}).eq("id",row.id);if(recordError)console.error("Could not record completed PDF path",recordError);}catch(error){console.error("Completed PDF generation failed",error);}
  let clientEmailSent=false,agencyEmailSent=false;
  const apiKey=process.env.RESEND_API_KEY?.trim();
  if(apiKey&&completedPdf){
   const downloadUrl=emailUrl("/api/signatures/"+encodeURIComponent(token)+"/download");
-  const db=getSupabaseAdmin();
-  const [branding,owner]=await Promise.all([
-   db.from("agency_settings").select("agency_name").eq("owner_id",row.owner_id).maybeSingle().then(result=>result.data,()=>null),
-   db.auth.admin.getUserById(row.owner_id).then(result=>result.data.user,()=>null)
-  ]);
-  const agencyName=String(branding?.agency_name||"Your Agency").trim()||"Your Agency";
+  const owner=await db.auth.admin.getUserById(row.owner_id).then(result=>result.data.user,()=>null);
   const ownerEmail=owner?.email;
   const from=agencySender(agencyName);
   const filename=signedFilename(String(row.title));
   const attachment=completedPdf.toString("base64");
-  const {html,text}=emailCard({agencyName,badge:"✓ Document Signed",headline:"Your document has been signed and sealed.",intro:row.signer_name+" ("+row.signer_email+") has electronically signed "+row.title+". A copy of the executed PDF with the Electronic Signature Record is attached below.",metadata:[["Document",row.title],["Signed by",row.signer_name+" ("+row.signer_email+")"],["Issued by",agencyName],["Recorded on",emailDate(signedAt)],["Certificate ID","SDD-"+row.id]],cta:"Download Signed PDF",url:downloadUrl,footer:"Electronic signatures may be recognized under applicable electronic signature laws including the IT Act (India), ESIGN (US), and UETA, subject to applicable requirements. "+(ownerEmail?"Need help? Simply reply to this email to reach "+agencyName+" directly.":"Contact your agency for assistance.")});
+  const {html,text}=emailCard({agencyName,badge:"✓ Document Signed",headline:"Your document has been signed and sealed.",intro:row.signer_name+" ("+row.signer_email+") has electronically signed "+row.title+". A copy of the executed PDF with the Electronic Signature Record is attached below.",introStrong:{before:row.signer_name+" ("+row.signer_email+") has electronically signed ",value:row.title,after:". A copy of the executed PDF with the Electronic Signature Record is attached below."},metadata:[["Document",row.title],["Signed by",row.signer_name+" ("+row.signer_email+")"],["Issued by",agencyName],["Recorded on",signatureTimestamp(signedAt)],["Certificate ID",certificateId(row.id)]],cta:"Download Signed PDF",url:downloadUrl,footer:signatureLegalText+" "+(ownerEmail?"Need help? Simply reply to this email to reach "+agencyName+" directly.":"Contact your agency for assistance.")});
   const send=async(to:string)=>{
    const subject="Signed: "+row.title;
    try{
@@ -106,5 +105,5 @@ export async function POST(request:Request,{params}:Context){
   ]);
   [clientEmailSent,agencyEmailSent]=notifications;
  }
- return NextResponse.json({signer_email:row.signer_email,certificate_id:"SDD-"+row.id,document_sha256:evidenceSaved?documentHash:null,signed_at:signedAt,evidence_saved:evidenceSaved,pdf_ready:pdfReady,client_email_sent:clientEmailSent,agency_email_sent:agencyEmailSent},{headers:{"Cache-Control":"no-store"}});
+ return NextResponse.json({agency_name:agencyName,signer_email:row.signer_email,certificate_id:certificateId(row.id),document_sha256:evidenceSaved?documentHash:null,signed_at:signedAt,evidence_saved:evidenceSaved,pdf_ready:pdfReady,client_email_sent:clientEmailSent,agency_email_sent:agencyEmailSent},{headers:{"Cache-Control":"no-store"}});
 }

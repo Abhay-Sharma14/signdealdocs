@@ -84,7 +84,18 @@ export default function NewSignaturePage(){
  const [emailStatus,setEmailStatus]=useState(""); 
  const [emailSent,setEmailSent]=useState(false);
  useEffect(()=>{supabase.auth.getSession().then(({data})=>{if(!data.session)router.replace("/login?next=%2Fsignatures%2Fnew");else setReady(true);});},[router]);
- useEffect(()=>{if(created)successRef.current?.scrollIntoView({behavior:"smooth",block:"start"});},[created]);
+ const studioScrollRef=useRef<HTMLElement|null>(null);
+ useEffect(()=>{
+  const html=document.documentElement,body=document.body;
+  const previousHtmlOverflow=html.style.overflow,previousBodyOverflow=body.style.overflow;
+  html.style.overflow="hidden";body.style.overflow="hidden";
+  window.scrollTo(0,0);
+  return()=>{html.style.overflow=previousHtmlOverflow;body.style.overflow=previousBodyOverflow;};
+ },[]);
+ useEffect(()=>{
+  const main=studioScrollRef.current,target=successRef.current;
+  if(created&&main&&target)main.scrollTo({top:main.scrollTop+target.getBoundingClientRect().top-main.getBoundingClientRect().top-16,behavior:"smooth"});
+ },[created]);
  function clearSuccess(){
   if(copyResetTimer.current)clearTimeout(copyResetTimer.current);
   setCreated("");setShareTitle("");setCopied(false);setCopyError("");setEmailStatus("");setEmailSent(false);setError("");
@@ -112,8 +123,8 @@ export default function NewSignaturePage(){
  const base=(process.env.NEXT_PUBLIC_APP_URL||window.location.origin).replace(/\/$/,"");const url=`${base}/sign/${payload.request.token}`;setCreated(url);setShareTitle(title);setEmailSent(payload.email_sent===true);setEmailStatus(payload.email_sent?"An email invitation has been sent to the signer. You can also share the link manually below.":"Signing link created. You can share the link manually below.");
  }catch(cause){setError(cause instanceof Error?cause.message:"Request failed.");}finally{setBusy(false);setPdfBusy(false);}
  }
- return <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-50"><header className="shrink-0 border-b border-slate-200 bg-white"><div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-5"><Link href="/dashboard" className="text-sm font-semibold text-slate-700 hover:text-indigo-700">← Back to Dashboard</Link><span className="rounded-full border border-indigo-100 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700">✨ AI-Powered Legal &amp; Proposal Studio</span><Logo href="/dashboard"/></div></header>
- <main className="mx-auto min-h-0 w-full max-w-7xl flex-1 space-y-7 overflow-y-auto overscroll-contain px-6 py-8"><div><p className="text-xs font-bold uppercase tracking-widest text-indigo-600">Document &amp; E-Sign Studio</p><h1 className="mt-2 text-3xl font-extrabold text-slate-950">Send for E-Signature</h1><p className="mt-2 max-w-3xl text-sm text-slate-600">Upload an existing PDF or generate a tailored, legally structured agreement with AI—ready for instant e-signature.</p></div>
+ return <div className="fixed inset-0 flex h-dvh min-h-0 flex-col overflow-hidden bg-slate-50"><header className="shrink-0 border-b border-slate-200 bg-white"><div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-5"><Link href="/dashboard" className="text-sm font-semibold text-slate-700 hover:text-indigo-700">← Back to Dashboard</Link><span className="rounded-full border border-indigo-100 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700">✨ AI-Powered Legal &amp; Proposal Studio</span><Logo href="/dashboard"/></div></header>
+ <main ref={studioScrollRef} className="mx-auto min-h-0 w-full max-w-7xl flex-1 space-y-7 overflow-y-auto overscroll-contain px-6 py-8"><div><p className="text-xs font-bold uppercase tracking-widest text-indigo-600">Document &amp; E-Sign Studio</p><h1 className="mt-2 text-3xl font-extrabold text-slate-950">Send for E-Signature</h1><p className="mt-2 max-w-3xl text-sm text-slate-600">Upload an existing PDF or generate a tailored, legally structured agreement with AI—ready for instant e-signature.</p></div>
    {created&&<div ref={successRef} role="region" aria-label="Signing link confirmation" className="scroll-mt-4 rounded-2xl border border-emerald-200 bg-white p-6 shadow-sm">
  <div className="flex items-center gap-2"><span aria-hidden="true" className="text-xl">✅</span><h2 className="text-xl font-extrabold text-slate-900">Secure signing link created</h2></div>
  <label htmlFor="created-signing-link" className="mt-4 block text-xs font-semibold text-slate-500">Your secure signing link</label>

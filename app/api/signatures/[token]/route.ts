@@ -77,25 +77,41 @@ export async function POST(request:Request,{params}:Context){
  let completedPdf:Buffer|null=null;
  try {const result=await ensureSignedPdf({...row,signature_page:null,signature_x:null,signature_y:null,signature_width:null,signature_height:null,signature_path:path,signed_at:signedAt});completedPdf=result.bytes;pdfReady=true;const {error:recordError}=await getSupabaseAdmin().from("signature_requests").update({completed_pdf_path:result.path}).eq("id",row.id);if(recordError)console.error("Could not record completed PDF path",recordError);}catch(error){console.error("Completed PDF generation failed",error);}
  let clientEmailSent=false,agencyEmailSent=false;
- const apiKey=process.env.RESEND_API_KEY,from=process.env.RESEND_FROM_EMAIL;
- if(apiKey&&from&&completedPdf){
-  const base=(process.env.NEXT_PUBLIC_APP_URL||process.env.NEXT_PUBLIC_SITE_URL||new URL(request.url).origin).replace(/\/$/,"");
-  const downloadUrl=`${base}/api/signatures/${encodeURIComponent(token)}/download`;
+ const apiKey=process.env.RESEND_API_KEY?.trim();
+ if(apiKey&&completedPdf){
+  const configuredUrl=process.env.NEXT_PUBLIC_APP_URL?.trim();
+  let downloadUrl="";
+  try{const base=new URL(configuredUrl||"");if(base.protocol==="https:"&&!["localhost","127.0.0.1","[::1]"].includes(base.hostname)&&!base.username&&!base.password)downloadUrl=new URL("/api/signatures/"+encodeURIComponent(token)+"/download",base).href;}catch{}
+  if(!downloadUrl)console.warn("Signed PDF email: configure a public HTTPS NEXT_PUBLIC_APP_URL; attachment will remain available.");
+  const db=getSupabaseAdmin();
+  const [branding,owner]=await Promise.all([
+   db.from("agency_settings").select("agency_name").eq("owner_id",row.owner_id).maybeSingle().then(result=>result.data,()=>null),
+   db.auth.admin.getUserById(row.owner_id).then(result=>result.data.user,()=>null)
+  ]);
+  const agencyName=String(branding?.agency_name||"Your Agency").trim()||"Your Agency";
+  const ownerEmail=owner?.email;
+  const senderName=agencyName.replace(/[<>\r\n"]/g," ").slice(0,100);
+  const from=senderName+" via SignDealDocs <noreply@signdealdocs.com>";
   const escape=(value:string)=>value.replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]||ch));
+  const signedLabel=new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit",timeZone:"Asia/Kolkata"}).format(new Date(signedAt))+" IST";
+  const verificationId="SDD-"+row.id;
+  const filename=(String(row.title).normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,100).replace(/-+$/g,"")||"document")+"-signed.pdf";
+  const metadata=[["Document Title",String(row.title)],["Signed By",String(row.signer_name)+" — "+String(row.signer_email)],["Signed At",signedLabel],["Verification ID",verificationId]];
+  const attachment=completedPdf.toString("base64");
   const send=async(to:string,subject:string,message:string)=>{
+   const details=metadata.map(([label,value])=>'<tr><td style="padding:10px 0;border-bottom:1px solid #e2e8f0"><div style="font-size:12px;color:#64748b;font-weight:bold">'+escape(label)+'</div><div style="margin-top:4px;font-size:14px;color:#0f172a;overflow-wrap:anywhere;word-break:break-word">'+escape(value)+'</div></td></tr>').join("");
+   const button=downloadUrl?'<table role="presentation" cellspacing="0" cellpadding="0" style="margin:24px 0"><tr><td bgcolor="#4f46e5" style="border-radius:8px"><a href="'+escape(downloadUrl)+'" style="display:inline-block;padding:14px 24px;color:#ffffff;font-size:14px;font-weight:bold;text-decoration:none;border-radius:8px">Download Signed PDF</a></td></tr></table>':"";
+   const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#0f172a"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#f1f5f9"><tr><td align="center" style="padding:24px 12px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff" style="max-width:560px;border:1px solid #e2e8f0;border-radius:16px"><tr><td style="padding:28px 24px"><div style="font-size:20px;font-weight:bold;color:#0f172a">'+escape(agencyName)+'</div><div style="margin:16px 0"><span style="display:inline-block;background:#ecfdf5;color:#047857;padding:7px 12px;border-radius:20px;font-size:12px;font-weight:bold">✓ Document Signed</span></div><h1 style="font-size:24px;line-height:1.3;margin:0 0 12px">Your signed document is ready</h1><p style="font-size:14px;line-height:1.6;color:#475569;margin:0 0 16px">'+escape(message)+'</p><table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#f8fafc" style="border-radius:10px"><tr><td style="padding:8px 16px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0">'+details+'</table></td></tr></table>'+button+'<p style="font-size:13px;line-height:1.6;color:#475569">A signed PDF is attached to this email. Download and retain a copy for your records. The secure signing link expires automatically.</p><div style="border-top:1px solid #e2e8f0;padding-top:16px;margin-top:24px;font-size:12px;color:#64748b">Powered securely by SignDealDocs</div></td></tr></table></td></tr></table></body></html>';
+   const text=[agencyName,"Document Signed",message,...metadata.map(([label,value])=>label+": "+value),"A signed PDF is attached. Retain a copy for your records.","Powered securely by SignDealDocs"].join("\n\n");
    try{
-    const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":`Bearer ${apiKey}`,"Content-Type":"application/json"},body:JSON.stringify({from,to:[to],subject,text:message,html:`<p>${escape(message).replace(/\n/g,"<br/>")}</p><p><a href="${escape(downloadUrl)}">Download signed PDF</a></p>`,attachments:[{filename:"signed-document.pdf",content:completedPdf!.toString("base64")}]})});
-    if(!response.ok)console.error("Signed PDF notification failed",{status:response.status,detail:(await response.text()).slice(0,400)});
+    const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({from,to:[to],subject,text,html,...(ownerEmail?{reply_to:ownerEmail}:{}),attachments:[{filename,content:attachment}]}),signal:AbortSignal.timeout(15000)});
+    if(!response.ok)console.error("Signed PDF notification failed",{status:response.status});
     return response.ok;
    }catch(err){console.error("Signed PDF notification error",err);return false;}
   };
-  let ownerEmail:string|undefined;
-  try {const owner=await getSupabaseAdmin().auth.admin.getUserById(row.owner_id);ownerEmail=owner.data.user?.email;}catch(err){console.error("Could not resolve agency owner email",err);}
-  const ownerMessage=`Good news! ${row.signer_name} has signed the document ${row.title}. You can download the signed PDF here: ${downloadUrl}`;
-  const clientMessage=`Your signed document "${row.title}" is attached. You can also download it here: ${downloadUrl}`;
   const notifications=await Promise.all([
-   row.signer_email?send(row.signer_email,`Your signed document: ${row.title}`,clientMessage):Promise.resolve(false),
-   ownerEmail?send(ownerEmail,`Document signed: ${row.title}`,ownerMessage):Promise.resolve(false)
+   row.signer_email?send(row.signer_email,"Your signed document: "+row.title,"Your electronic signature has been recorded successfully. Your completed document is ready."):Promise.resolve(false),
+   ownerEmail?send(ownerEmail,"Document signed: "+row.title,row.signer_name+" has signed your document. The completed PDF is ready for your records."):Promise.resolve(false)
   ]);
   [clientEmailSent,agencyEmailSent]=notifications;
  }

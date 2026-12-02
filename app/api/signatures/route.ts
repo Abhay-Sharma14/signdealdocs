@@ -48,6 +48,8 @@ export async function POST(request: Request) {
  const signerName=String(form.get("signer_name")??"").trim().slice(0,120);
  const signerEmail=String(form.get("signer_email")??"").trim().toLowerCase();
  const file=form.get("file");
+ const draftText=form.get("draft_text");
+ if(typeof draftText==="string"&&/\[|TO BE CONFIRMED/i.test(draftText))return NextResponse.json({error:"Please review and replace placeholder brackets before creating the signing link."},{status:400});
  const expirationDays=Number(form.get("expiration_days")||7);
  if(![7,14,30].includes(expirationDays))return NextResponse.json({error:"Invalid link expiration."},{status:400});
  if(!title||!signerName||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signerEmail)||!(file instanceof File)||file.size<5||file.size>15_000_000)

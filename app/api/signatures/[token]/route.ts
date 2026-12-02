@@ -22,7 +22,8 @@ export async function GET(_request:Request,{params}:Context){
  if(!row.signed_at){const source=await storage.download(row.document_path);if(!source.error&&source.data){try{const doc=await PDFDocument.load(await source.data.arrayBuffer());pages=doc.getPages().map(p=>({width:p.getWidth(),height:p.getHeight()}));}catch{}}}
  const {data:signature}=row.signature_path?await storage.createSignedUrl(row.signature_path,300):{data:null};
  const {data:branding}=await getSupabaseAdmin().from("agency_settings").select("agency_name,logo_url,brand_color").eq("owner_id",row.owner_id).maybeSingle();
- return NextResponse.json({agency_name:branding?.agency_name||"Your Agency",agency_logo:branding?.logo_url||null,brand_color:branding?.brand_color||"#4f46e5",title:row.title,signer_name:row.signer_name,original_name:row.original_name,pdf_url:pdf?.signedUrl??null,signature_url:signature?.signedUrl??null,signed_at:row.signed_at,pages},{headers:{"Cache-Control":"no-store, private","Referrer-Policy":"no-referrer"}});
+ const {data:evidence}=row.signed_at?await getSupabaseAdmin().from("signature_events").select("document_sha256").eq("signature_request_id",row.id).eq("event_type","signed").limit(1).maybeSingle():{data:null};
+ return NextResponse.json({signer_email:row.signed_at?row.signer_email:null,certificate_id:row.signed_at?"SDD-"+row.id:null,document_sha256:evidence?.document_sha256||null,agency_name:branding?.agency_name||"Your Agency",agency_logo:branding?.logo_url||null,brand_color:branding?.brand_color||"#4f46e5",title:row.title,signer_name:row.signer_name,original_name:row.original_name,pdf_url:pdf?.signedUrl??null,signature_url:signature?.signedUrl??null,signed_at:row.signed_at,pages},{headers:{"Cache-Control":"no-store, private","Referrer-Policy":"no-referrer"}});
 }
 export async function POST(request:Request,{params}:Context){
  const {token}=await params;
@@ -98,5 +99,5 @@ export async function POST(request:Request,{params}:Context){
   ]);
   [clientEmailSent,agencyEmailSent]=notifications;
  }
- return NextResponse.json({signed_at:signedAt,evidence_saved:evidenceSaved,pdf_ready:pdfReady,client_email_sent:clientEmailSent,agency_email_sent:agencyEmailSent},{headers:{"Cache-Control":"no-store"}});
+ return NextResponse.json({signer_email:row.signer_email,certificate_id:"SDD-"+row.id,document_sha256:evidenceSaved?documentHash:null,signed_at:signedAt,evidence_saved:evidenceSaved,pdf_ready:pdfReady,client_email_sent:clientEmailSent,agency_email_sent:agencyEmailSent},{headers:{"Cache-Control":"no-store"}});
 }

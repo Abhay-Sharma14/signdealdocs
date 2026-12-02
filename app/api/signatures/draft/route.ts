@@ -4,7 +4,7 @@ export const runtime="nodejs";
 const allowedTypes=["Service Agreement","Project Proposal","NDA (Non-Disclosure)","Statement of Work (SOW)","Retainer Contract"];
 const allowedLaws=["India (Indian Contract Act)","United States (Delaware / General)","United Kingdom / EU"];
 export async function POST(request:Request){
- const bearer=request.headers.get("authorization")?.match(/^Bearer\\s+(.+)$/i)?.[1];
+ const bearer=request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
  if(!bearer)return NextResponse.json({error:"Sign in required."},{status:401});
  const {data:{user}}=await getSupabaseAdmin().auth.getUser(bearer);
  if(!user)return NextResponse.json({error:"Session expired."},{status:401});

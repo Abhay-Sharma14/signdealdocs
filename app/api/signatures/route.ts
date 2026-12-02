@@ -64,7 +64,7 @@ export async function POST(request: Request) {
  const {error:uploadError}=await storage.upload(path,bytes,{contentType:"application/pdf",upsert:false});
  if(uploadError)return NextResponse.json({error:"Could not upload PDF."},{status:500});
  const {data,error}=await getSupabaseAdmin().from("signature_requests").insert({owner_id:user.id,type:"quick_sign",token,title,signer_name:signerName,signer_email:signerEmail,original_name:file.name.slice(0,180),document_path:path,expires_at:new Date(Date.now()+expirationDays*86400000).toISOString()}).select("id,token").single();
- if(error){await storage.remove([path]);return NextResponse.json({error:"Could not create signature request. Apply the database migration first."},{status:500});}
+ if(error){console.error("Signature request insert failed",{code:error.code,message:error.message});await storage.remove([path]);return NextResponse.json({error:["42703","PGRST204","PGRST205"].includes(error.code||"")?"Could not create signature request. Apply the database migration first.":"Could not create signature request. Check server logs."},{status:500});}
  const {data:settings}=await getSupabaseAdmin().from("agency_settings").select("agency_name").eq("owner_id",user.id).maybeSingle();
  const agencyName=(settings?.agency_name||"SignDealDocs").slice(0,100);
   const baseSite=process.env.NEXT_PUBLIC_APP_URL||process.env.NEXT_PUBLIC_SITE_URL||new URL(request.url).origin; const site=baseSite.endsWith("/")?baseSite.slice(0,-1):baseSite;

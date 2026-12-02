@@ -1,3 +1,4 @@
+import {agencySender,emailUrl,emailCard} from "@/lib/transactional-email";
 import {admin,publicDeal,jsonError} from "@/lib/deal-room";
 export const runtime="nodejs";
 type C={params:Promise<{shareToken:string}>};
@@ -21,12 +22,16 @@ export async function POST(request:Request,{params}:C){
  if(auditError)console.error("UPI notification audit failed",auditError);
  const {data:agency,error:agencyError}=await admin().auth.admin.getUserById(deal.user_id);
  const to=agency?.user?.email;
- const key=process.env.RESEND_API_KEY,from=process.env.RESEND_FROM_EMAIL;
+ const key=process.env.RESEND_API_KEY;
  let emailSent=false;
- const amount=new Intl.NumberFormat("en-IN",{style:"currency",currency:deal.currency||"USD",maximumFractionDigits:2}).format(Number(deal.amount||0)*0.5);
- if(!agencyError&&to&&key&&from){
+ const amount=new Intl.NumberFormat("en-IN",{style:"currency",currency:deal.currency||"USD",maximumFractionDigits:2}).format(Number(deal.amount||0)*Number(deal.deposit_percent??50)/100);
+ if(!agencyError&&to&&key){
   try{
-   const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify({from,to:[to],subject:"Client reported a payment for a Deal Room",text:`Client ${deal.client_name} reports a payment of ${amount} via ${deal.payment_method==="manual_upi"?"UPI":"the agency payment link"}. Reference: ${reference||"Not provided"}. Please verify and mark as paid.\nProject: ${deal.project_title}\nDeal ID: ${deal.id}\nDo not mark as paid until the funds appear in your bank/UPI account.`})});
+   const {data:branding}=await admin().from("agency_settings").select("agency_name").eq("owner_id",deal.user_id).maybeSingle();
+   const agencyName=branding?.agency_name||deal.brand_name||"Your Agency";
+   const card=emailCard({agencyName,badge:"Payment Reported",pending:true,headline:"A client has reported a payment.",intro:"Verify the funds in your account before marking this payment as paid.",metadata:[["Project",deal.project_title],["Client",deal.client_name],["Deposit Amount",amount],["Reference",reference]],cta:"Open Dashboard",url:emailUrl("/dashboard"),footer:"Open your dashboard to review this update."});
+   const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({from:agencySender(agencyName),to:[to],subject:"Payment reported: "+deal.project_title,...card,...(deal.client_email?{reply_to:deal.client_email}:{})}),signal:AbortSignal.timeout(15000)});
+
    if(!response.ok)console.error("Agency payment notification email failed",response.status,(await response.text()).slice(0,250));else emailSent=true;
   }catch(e){console.error("UPI agency notification email error",e);}
  }else console.error("UPI agency notification email not configured or agency email unavailable");

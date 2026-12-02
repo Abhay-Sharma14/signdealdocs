@@ -38,7 +38,6 @@ export default function NewSignaturePage(){
  const [fallback,setFallback]=useState(false);
  const hasDocument=mode==="upload"?Boolean(file&&pageCount&&previewUrl):Boolean(draft.trim());
  const successRef=useRef<HTMLDivElement>(null);
- useEffect(()=>{if(!file)return;const url=URL.createObjectURL(file);let cancelled=false;void file.arrayBuffer().then(bytes=>PDFDocument.load(bytes)).then(pdf=>{if(!cancelled){if(pdf.getPageCount()<1)throw Error("Empty PDF");setPreviewUrl(url);setPageCount(pdf.getPageCount());}}).catch(()=>{if(!cancelled){setPreviewUrl("");setPageCount(null);setFile(null);setError("This PDF is unreadable or encrypted. Choose a valid PDF.");if(fileInput.current)fileInput.current.value="";}});return()=>{cancelled=true;URL.revokeObjectURL(url);};},[file]);
  async function generate(refinement=""){
  if(busy||generating)return;
  clearSuccess();setGenerating(true);setError("");setFallback(false);
@@ -67,10 +66,12 @@ export default function NewSignaturePage(){
  }
  function onFileChange(event:ChangeEvent<HTMLInputElement>){chooseFile(event.target.files?.[0]??null);}
  function onFileDrop(event:DragEvent<HTMLDivElement>){event.preventDefault();setDragging(false);chooseFile(event.dataTransfer.files?.[0]??null);}
- function removeFile(){setPreviewUrl("");setPageCount(null);setFile(null);if(fileInput.current)fileInput.current.value="";}
+ function resetFileInput(){if(fileInput.current)fileInput.current.value="";}
+ function removeFile(){setPreviewUrl("");setPageCount(null);setFile(null);resetFileInput();}
 
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState("");
+ useEffect(()=>{if(!file)return;const url=URL.createObjectURL(file);let cancelled=false;void file.arrayBuffer().then(bytes=>PDFDocument.load(bytes)).then(pdf=>{if(!cancelled){if(pdf.getPageCount()<1)throw Error("Empty PDF");setPreviewUrl(url);setPageCount(pdf.getPageCount());}}).catch(()=>{if(!cancelled){setPreviewUrl("");setPageCount(null);setFile(null);setError("This PDF is unreadable or encrypted. Choose a valid PDF.");resetFileInput();}});return()=>{cancelled=true;URL.revokeObjectURL(url);};},[file]);
  const [created,setCreated]=useState("");
  const [shareTitle,setShareTitle]=useState("");
  const [copied,setCopied]=useState(false);

@@ -87,8 +87,15 @@ export async function POST(request:Request){
 
 export async function PATCH(request:Request){
  const user=await owner(request);if(!user)return jsonError("Sign in required.",401);
- let body:{id?:string};try{body=await request.json();}catch{return jsonError("Invalid request.",400);}
+ let body:{id?:string;action?:string};try{body=await request.json();}catch{return jsonError("Invalid request.",400);}
  if(!body.id||!/^[a-f0-9-]{36}$/i.test(body.id))return jsonError("Invalid deal.",400);
+ if(body.action==="archive"||body.action==="restore"){
+ const {data:updated,error}=await admin().from("deals").update({archived_at:body.action==="archive"?new Date().toISOString():null}).eq("id",body.id).eq("user_id",user.id).select("id").maybeSingle();
+ if(error)return jsonError("Could not update archive. Check archive migration.",500);
+ if(!updated)return jsonError("Deal not found.",404);
+ return Response.json({ok:true});
+ }
+ if(body.action)return jsonError("Invalid action.",400);
  const {data:deal,error:readError}=await admin().from("deals").select("id,status,payment_method,paid_at,client_email,client_name,project_title,amount,currency,slug").eq("id",body.id).eq("user_id",user.id).maybeSingle();
  if(readError)return jsonError("Could not load deal.",500);
  if(!deal)return jsonError("Deal not found.",404);
@@ -118,10 +125,14 @@ export async function DELETE(request:Request){
  const user=await owner(request);if(!user)return jsonError("Sign in required.",401);
  const id=new URL(request.url).searchParams.get("id");
  if(!id||!/^[a-f0-9-]{36}$/i.test(id))return jsonError("Invalid deal.",400);
- const {data:deal}=await admin().from("deals").select("id,status").eq("id",id).eq("user_id",user.id).maybeSingle();
+ const {data:deal,error:readError}=await admin().from("deals").select("id,status,paid_at,payment_notified_at").eq("id",id).eq("user_id",user.id).maybeSingle();
+ if(readError)return jsonError("Could not verify deal status.",500);
  if(!deal)return jsonError("Deal not found.",404);
- if(["signed","completed"].includes(deal.status))return jsonError("Signed deals must be retained or archived, not deleted.",409);
- const {error}=await admin().from("deals").delete().eq("id",id).eq("user_id",user.id);
+ const {data:items,error:itemError}=await admin().from("deal_items").select("status").eq("deal_id",id).eq("type","contract");
+ if(itemError)return jsonError("Could not verify contract status.",500);
+ if(!["sent","draft","pending"].includes(deal.status)||deal.paid_at||deal.payment_notified_at||items?.some(item=>item.status==="signed"))return jsonError("Signed deals must be retained or archived, not deleted.",409);
+ const {data:deleted,error}=await admin().from("deals").delete().eq("id",id).eq("user_id",user.id).in("status",["sent","draft","pending"]).is("paid_at",null).is("payment_notified_at",null).select("id").maybeSingle();
  if(error)return jsonError("Could not delete deal.",500);
+ if(!deleted)return jsonError("Deal status changed. Archive instead.",409);
  return Response.json({ok:true});
 }

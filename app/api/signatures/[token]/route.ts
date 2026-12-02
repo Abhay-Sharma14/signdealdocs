@@ -1,3 +1,5 @@
+import {certificateId,signatureTimestamp,signatureLegalText} from "@/lib/signature-metadata";
+import {agencySender,emailUrl,emailCard,signedFilename} from "@/lib/transactional-email";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
@@ -21,7 +23,9 @@ export async function GET(_request:Request,{params}:Context){
  let pages:{width:number;height:number}[]=[];
  if(!row.signed_at){const source=await storage.download(row.document_path);if(!source.error&&source.data){try{const doc=await PDFDocument.load(await source.data.arrayBuffer());pages=doc.getPages().map(p=>({width:p.getWidth(),height:p.getHeight()}));}catch{}}}
  const {data:signature}=row.signature_path?await storage.createSignedUrl(row.signature_path,300):{data:null};
- return NextResponse.json({title:row.title,signer_name:row.signer_name,original_name:row.original_name,pdf_url:pdf?.signedUrl??null,signature_url:signature?.signedUrl??null,signed_at:row.signed_at,pages},{headers:{"Cache-Control":"no-store, private","Referrer-Policy":"no-referrer"}});
+ const {data:branding}=await getSupabaseAdmin().from("agency_settings").select("agency_name,logo_url,brand_color").eq("owner_id",row.owner_id).maybeSingle();
+ const {data:evidence}=row.signed_at?await getSupabaseAdmin().from("signature_events").select("document_sha256").eq("signature_request_id",row.id).eq("event_type","signed").limit(1).maybeSingle():{data:null};
+ return NextResponse.json({signer_email:row.signed_at?row.signer_email:null,certificate_id:row.signed_at?certificateId(row.id):null,document_sha256:evidence?.document_sha256||null,agency_name:branding?.agency_name||"Your Agency",agency_logo:branding?.logo_url||null,brand_color:branding?.brand_color||"#4f46e5",title:row.title,signer_name:row.signer_name,original_name:row.original_name,pdf_url:pdf?.signedUrl??null,signature_url:signature?.signedUrl??null,signed_at:row.signed_at,pages},{headers:{"Cache-Control":"no-store, private","Referrer-Policy":"no-referrer"}});
 }
 export async function POST(request:Request,{params}:Context){
  const {token}=await params;
@@ -71,31 +75,35 @@ export async function POST(request:Request,{params}:Context){
   });
   evidenceSaved=!auditError;
  }
+ const db=getSupabaseAdmin();
+ const {data:branding}=await db.from("agency_settings").select("agency_name").eq("owner_id",row.owner_id).maybeSingle();
+ const agencyName=String(branding?.agency_name||"Your Agency").trim()||"Your Agency";
  let pdfReady=false;
  let completedPdf:Buffer|null=null;
- try {const result=await ensureSignedPdf({...row,signature_page:null,signature_x:null,signature_y:null,signature_width:null,signature_height:null,signature_path:path,signed_at:signedAt});completedPdf=result.bytes;pdfReady=true;const {error:recordError}=await getSupabaseAdmin().from("signature_requests").update({completed_pdf_path:result.path}).eq("id",row.id);if(recordError)console.error("Could not record completed PDF path",recordError);}catch(error){console.error("Completed PDF generation failed",error);}
+ try {const result=await ensureSignedPdf({...row,agency_name:agencyName,signature_page:null,signature_x:null,signature_y:null,signature_width:null,signature_height:null,signature_path:path,signed_at:signedAt});completedPdf=result.bytes;pdfReady=true;const {error:recordError}=await getSupabaseAdmin().from("signature_requests").update({completed_pdf_path:result.path}).eq("id",row.id);if(recordError)console.error("Could not record completed PDF path",recordError);}catch(error){console.error("Completed PDF generation failed",error);}
  let clientEmailSent=false,agencyEmailSent=false;
- const apiKey=process.env.RESEND_API_KEY,from=process.env.RESEND_FROM_EMAIL;
- if(apiKey&&from&&completedPdf){
-  const base=(process.env.NEXT_PUBLIC_APP_URL||process.env.NEXT_PUBLIC_SITE_URL||new URL(request.url).origin).replace(/\/$/,"");
-  const downloadUrl=`${base}/api/signatures/${encodeURIComponent(token)}/download`;
-  const escape=(value:string)=>value.replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]||ch));
-  const send=async(to:string,subject:string,message:string)=>{
+ const apiKey=process.env.RESEND_API_KEY?.trim();
+ if(apiKey&&completedPdf){
+  const downloadUrl=emailUrl("/api/signatures/"+encodeURIComponent(token)+"/download");
+  const owner=await db.auth.admin.getUserById(row.owner_id).then(result=>result.data.user,()=>null);
+  const ownerEmail=owner?.email;
+  const from=agencySender(agencyName);
+  const filename=signedFilename(String(row.title));
+  const attachment=completedPdf.toString("base64");
+  const {html,text}=emailCard({agencyName,badge:"✓ Document Signed",headline:"Your document has been signed and sealed.",intro:row.signer_name+" ("+row.signer_email+") has electronically signed "+row.title+". A copy of the executed PDF with the Electronic Signature Record is attached below.",introStrong:{before:row.signer_name+" ("+row.signer_email+") has electronically signed ",value:row.title,after:". A copy of the executed PDF with the Electronic Signature Record is attached below."},metadata:[["Document",row.title],["Signed by",row.signer_name+" ("+row.signer_email+")"],["Issued by",agencyName],["Recorded on",signatureTimestamp(signedAt)],["Certificate ID",certificateId(row.id)]],cta:"Download Signed PDF",url:downloadUrl,footer:signatureLegalText+" "+(ownerEmail?"Need help? Simply reply to this email to reach "+agencyName+" directly.":"Contact your agency for assistance.")});
+  const send=async(to:string)=>{
+   const subject="Signed: "+row.title;
    try{
-    const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":`Bearer ${apiKey}`,"Content-Type":"application/json"},body:JSON.stringify({from,to:[to],subject,text:message,html:`<p>${escape(message).replace(/\n/g,"<br/>")}</p><p><a href="${escape(downloadUrl)}">Download signed PDF</a></p>`,attachments:[{filename:"signed-document.pdf",content:completedPdf!.toString("base64")}]})});
-    if(!response.ok)console.error("Signed PDF notification failed",{status:response.status,detail:(await response.text()).slice(0,400)});
+    const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({from,to:[to],subject,text,html,...(ownerEmail?{reply_to:ownerEmail}:{}),attachments:[{filename,content:attachment}]}),signal:AbortSignal.timeout(15000)});
+    if(!response.ok)console.error("Signed PDF notification failed",{status:response.status});
     return response.ok;
    }catch(err){console.error("Signed PDF notification error",err);return false;}
   };
-  let ownerEmail:string|undefined;
-  try {const owner=await getSupabaseAdmin().auth.admin.getUserById(row.owner_id);ownerEmail=owner.data.user?.email;}catch(err){console.error("Could not resolve agency owner email",err);}
-  const ownerMessage=`Good news! ${row.signer_name} has signed the document ${row.title}. You can download the signed PDF here: ${downloadUrl}`;
-  const clientMessage=`Your signed document "${row.title}" is attached. You can also download it here: ${downloadUrl}`;
   const notifications=await Promise.all([
-   row.signer_email?send(row.signer_email,`Your signed document: ${row.title}`,clientMessage):Promise.resolve(false),
-   ownerEmail?send(ownerEmail,`Document signed: ${row.title}`,ownerMessage):Promise.resolve(false)
+   row.signer_email?send(row.signer_email):Promise.resolve(false),
+   ownerEmail?send(ownerEmail):Promise.resolve(false)
   ]);
   [clientEmailSent,agencyEmailSent]=notifications;
  }
- return NextResponse.json({signed_at:signedAt,evidence_saved:evidenceSaved,pdf_ready:pdfReady,client_email_sent:clientEmailSent,agency_email_sent:agencyEmailSent},{headers:{"Cache-Control":"no-store"}});
+ return NextResponse.json({agency_name:agencyName,signer_email:row.signer_email,certificate_id:certificateId(row.id),document_sha256:evidenceSaved?documentHash:null,signed_at:signedAt,evidence_saved:evidenceSaved,pdf_ready:pdfReady,client_email_sent:clientEmailSent,agency_email_sent:agencyEmailSent},{headers:{"Cache-Control":"no-store"}});
 }

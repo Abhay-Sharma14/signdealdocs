@@ -1,3 +1,4 @@
+import {agencySender,emailUrl,emailCard} from "@/lib/transactional-email";
 import {randomUUID} from "node:crypto";
 import {admin,BUCKET,publicDeal,jsonError,urlFor} from "@/lib/deal-room";
 import {hasValidDocumentSignature} from "@/lib/document-upload";
@@ -9,6 +10,9 @@ export async function POST(request:Request,{params}:C){
  if(Number(request.headers.get("content-length")||0)>10_000_000)return jsonError("File exceeds 8 MB.",413);
  const {data:item}=await admin().from("deal_items").select("*").eq("id",itemId).eq("deal_id",deal.id).eq("type","file_request").maybeSingle();
  if(!item)return jsonError("File request unavailable.",404);
+ if(!deal.payment_notified_at&&!deal.paid_at&&deal.status!=="paid")return jsonError("Submit deposit payment details before uploading assets.",409);
+ const {data:contract}=await admin().from("deal_items").select("status").eq("deal_id",deal.id).eq("type","contract").maybeSingle();
+ if(contract?.status!=="signed")return jsonError("Sign the agreement before uploading assets.",409);
  let form:FormData;try{form=await request.formData();}catch{return jsonError("Invalid upload.",400);}
  const file=form.get("file");if(!(file instanceof File)||file.size<1||file.size>8_000_000)return jsonError("Choose a file under 8 MB.",400);
  const types=new Set(["application/pdf","image/png","image/jpeg","image/webp"]);
@@ -25,10 +29,14 @@ export async function POST(request:Request,{params}:C){
  let emailSent=false;
  const {data:agency,error:agencyError}=await admin().auth.admin.getUserById(deal.user_id);
  const to=agency?.user?.email;
- const key=process.env.RESEND_API_KEY,from=process.env.RESEND_FROM_EMAIL;
- if(!agencyError&&to&&key&&from){
+ const key=process.env.RESEND_API_KEY;
+ if(!agencyError&&to&&key){
   try{
-   const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify({from,to:[to],subject:"New client file uploaded to your Deal Room",text:`Client ${deal.client_name} uploaded a file for ${deal.project_title}. Open your SignDealDocs dashboard and choose View Uploads to review it. Deal ID: ${deal.id}`})});
+   const {data:branding}=await admin().from("agency_settings").select("agency_name").eq("owner_id",deal.user_id).maybeSingle();
+   const agencyName=branding?.agency_name||deal.brand_name||"Your Agency";
+   const card=emailCard({agencyName,badge:"✓ File Uploaded",headline:"A new client file is ready for review.",intro:"Your client has uploaded a file to your Deal Room.",metadata:[["Project",deal.project_title],["Client",deal.client_name],["File",file.name]],cta:"Open Dashboard",url:emailUrl("/dashboard"),footer:"Open your dashboard to review this update."});
+   const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({from:agencySender(agencyName),to:[to],subject:"File uploaded: "+deal.project_title,...card,...(deal.client_email?{reply_to:deal.client_email}:{})}),signal:AbortSignal.timeout(15000)});
+
    if(response.ok)emailSent=true;else console.error("Deal upload email failed",response.status,(await response.text()).slice(0,250));
   }catch(e){console.error("Deal upload email error",e);}
  }else console.error("Deal upload email not configured or agency email unavailable");

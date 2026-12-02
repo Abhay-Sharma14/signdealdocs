@@ -3,6 +3,13 @@ import {validatePaymentLink} from "@/lib/payment-link";
 export const runtime="nodejs";
 export async function GET(request:Request){
  const user=await owner(request);if(!user)return jsonError("Sign in required.",401);
+ if(new URL(request.url).searchParams.get("view")==="branding"){
+  const db=admin();
+  const [settings,billing]=await Promise.all([db.from("agency_settings").select("agency_name,brand_color").eq("owner_id",user.id).maybeSingle(),db.from("billing_profiles").select("plan").eq("user_id",user.id).maybeSingle()]);
+  if(settings.error)return jsonError("Agency settings unavailable.",503);
+  const paid=["pro","agency"].includes(billing.data?.plan||"");
+  return Response.json({agency_name:settings.data?.agency_name||"",brand_color:paid?settings.data?.brand_color||"#4f46e5":"#4f46e5"},{headers:{"Cache-Control":"no-store, private"}});
+ }
  const {data,error}=await admin().from("agency_settings").select("agency_name,brand_color,logo_url,default_upi_qr,default_beneficiary,default_payment_link,default_wire_instructions").eq("owner_id",user.id).maybeSingle();
  if(error)return jsonError("Agency settings unavailable. Apply the agency settings migration.",503);
  const {data:billing}=await admin().from("billing_profiles").select("plan").eq("user_id",user.id).maybeSingle();return Response.json({agency_name:data?.agency_name||"",brand_color:data?.brand_color||"#4f46e5",logo_url:data?.logo_url||null,default_upi_qr:data?.default_upi_qr||"",default_beneficiary:data?.default_beneficiary||"",default_payment_link:data?.default_payment_link||"",default_wire_instructions:data?.default_wire_instructions||"",email:user.email,plan:billing?.plan||"starter"},{headers:{"Cache-Control":"no-store"}});

@@ -10,8 +10,10 @@ export async function POST(request:Request){
  if(body.email!==undefined&&typeof body.email!=="string")return jsonError("Invalid email.",400);
  let email=typeof body.email==="string"?body.email.trim().toLowerCase():"";
  if(email&&(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254))return jsonError("Invalid email.",400);
+ const replyEmail=email;
  const jwt=request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
  if(jwt){const {data:user,error}=await admin().auth.getUser(jwt);if(error||!user.user)return jsonError("Invalid session.",401);email=user.user.email||email;}
+ const replyTo=replyEmail||email;
  const {error}=await admin().from("feedback").insert({email:email||null,type:body.type,message:body.message.trim()});
  if(error){
   console.error("Feedback storage failed",{code:error.code,message:error.message,details:error.details});
@@ -29,7 +31,7 @@ export async function POST(request:Request){
  if(key&&from&&to){
   try{
    const label=body.type==="bug"?"Bug Report":"Feature Request";
-   const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify({from,to:[to],subject:`[SignDealDocs] ${label}`,text:`New SignDealDocs feedback\n\nType: ${label}\nSubmitted by: ${email||"Anonymous"}\n\n${body.message.trim()}`,...(email?{reply_to:email}:{})}),signal:AbortSignal.timeout(10000)});
+   const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify({from,to:[to],subject:`[SignDealDocs] ${label}`,text:`New SignDealDocs feedback\n\nType: ${label}\nSubmitted by: ${email||"Anonymous"}\nReply-to: ${replyTo||"Not provided"}\n\n${body.message.trim()}`,...(replyTo?{reply_to:replyTo}:{})}),signal:AbortSignal.timeout(10000)});
    emailSent=response.ok;
    if(!emailSent)console.error("Feedback notification failed",{status:response.status});
   }catch(error){console.error("Feedback notification transport failed",{name:error instanceof Error?error.name:"Unknown"});}

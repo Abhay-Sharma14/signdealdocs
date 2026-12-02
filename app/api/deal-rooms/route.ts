@@ -1,3 +1,4 @@
+import {agencySender,emailUrl,emailCard} from "@/lib/transactional-email";
 import {validCurrency} from "@/lib/deal-currency";
 import {validatePaymentLink} from "@/lib/payment-link";
 import { randomUUID } from "node:crypto";
@@ -116,11 +117,13 @@ export async function PATCH(request:Request){
  if(auditError)console.error("Payment audit insert failed",auditError);
  // Payment confirmation is authoritative even if email delivery fails.
  let emailSent=false;
- const key=process.env.RESEND_API_KEY,from=process.env.RESEND_FROM_EMAIL;
- if(key&&from&&deal.client_email){
+ const key=process.env.RESEND_API_KEY;
+ if(key&&deal.client_email){
   try{
-   const base=process.env.NEXT_PUBLIC_SITE_URL||new URL(request.url).origin;
-   const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify({from,to:[deal.client_email],subject:"Payment confirmed — "+deal.project_title,text:`Hello ${deal.client_name},\n\nYour agency has verified the payment for ${deal.project_title}.\n\nYou can view your signed agreement and upload requested documents in your secure Deal Room:\n${base}/d/${deal.slug}\n\nThis is a payment acknowledgement from your agency's workflow, not a tax invoice.\n\nSignDealDocs`})});
+   const {data:branding}=await admin().from("agency_settings").select("agency_name").eq("owner_id",user.id).maybeSingle();
+   const agencyName=branding?.agency_name||"Your Agency";
+   const card=emailCard({agencyName,badge:"✓ Payment Confirmed",headline:"Your payment has been verified.",intro:"Hello "+deal.client_name+", your agency has verified your payment.",metadata:[["Project",deal.project_title],["Client",deal.client_name]],cta:"Open Deal Room",url:emailUrl("/d/"+encodeURIComponent(deal.slug)),footer:"This is a payment acknowledgement, not a tax invoice. Reply to this email to contact your agency."});
+   const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({from:agencySender(agencyName),to:[deal.client_email],subject:"Payment confirmed — "+deal.project_title,...card,...(user.email?{reply_to:user.email}:{})}),signal:AbortSignal.timeout(15000)});
    emailSent=response.ok;
    if(!response.ok)console.error("Payment confirmation email failed",response.status);
   }catch(error){console.error("Payment confirmation email error",error);}

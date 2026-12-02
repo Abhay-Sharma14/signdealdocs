@@ -1,16 +1,17 @@
-const {test}=require("node:test");
-const assert=require("node:assert/strict");
-const fs=require("node:fs");
-const path=require("node:path");
-const ts=require("typescript");
+const {test}=process.getBuiltinModule("node:test");
+const assert=process.getBuiltinModule("node:assert/strict");
+const fs=process.getBuiltinModule("node:fs");
+const path=process.getBuiltinModule("node:path");
+const loadModule=process.getBuiltinModule("node:module").createRequire(__filename);
+const ts=loadModule("typescript");
 const cache=new Map();
 function load(name){
  if(cache.has(name))return cache.get(name);
  const source=fs.readFileSync(path.join(__dirname,"..","lib",name+".ts"),"utf8");
  const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- const module={exports:{}};cache.set(name,module.exports);
- new Function("require","module","exports",js)(id=>id.startsWith("@/lib/")?load(id.slice(6)):require(id),module,module.exports);
- return module.exports;
+ const compiled={exports:{}};cache.set(name,compiled.exports);
+ new Function("require","module","exports",js)(id=>id.startsWith("@/lib/")?load(id.slice(6)):loadModule(id),compiled,compiled.exports);
+ return compiled.exports;
 }
 const {dashboardKpis}=load("dashboard-kpis");
 const {dealStatusBadge}=load("deal-status");

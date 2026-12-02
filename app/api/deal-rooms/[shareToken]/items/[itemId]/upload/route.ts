@@ -1,3 +1,4 @@
+import {agencySender,emailUrl,emailCard} from "@/lib/transactional-email";
 import {randomUUID} from "node:crypto";
 import {admin,BUCKET,publicDeal,jsonError,urlFor} from "@/lib/deal-room";
 import {hasValidDocumentSignature} from "@/lib/document-upload";
@@ -28,10 +29,14 @@ export async function POST(request:Request,{params}:C){
  let emailSent=false;
  const {data:agency,error:agencyError}=await admin().auth.admin.getUserById(deal.user_id);
  const to=agency?.user?.email;
- const key=process.env.RESEND_API_KEY,from=process.env.RESEND_FROM_EMAIL;
- if(!agencyError&&to&&key&&from){
+ const key=process.env.RESEND_API_KEY;
+ if(!agencyError&&to&&key){
   try{
-   const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify({from,to:[to],subject:"New client file uploaded to your Deal Room",text:`Client ${deal.client_name} uploaded a file for ${deal.project_title}. Open your SignDealDocs dashboard and choose View Uploads to review it. Deal ID: ${deal.id}`})});
+   const {data:branding}=await admin().from("agency_settings").select("agency_name").eq("owner_id",deal.user_id).maybeSingle();
+   const agencyName=branding?.agency_name||deal.brand_name||"Your Agency";
+   const card=emailCard({agencyName,badge:"✓ File Uploaded",headline:"A new client file is ready for review.",intro:"Your client has uploaded a file to your Deal Room.",metadata:[["Project",deal.project_title],["Client",deal.client_name],["File",file.name]],cta:"Open Dashboard",url:emailUrl("/dashboard"),footer:"Open your dashboard to review this update."});
+   const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({from:agencySender(agencyName),to:[to],subject:"File uploaded: "+deal.project_title,...card,...(deal.client_email?{reply_to:deal.client_email}:{})}),signal:AbortSignal.timeout(15000)});
+
    if(response.ok)emailSent=true;else console.error("Deal upload email failed",response.status,(await response.text()).slice(0,250));
   }catch(e){console.error("Deal upload email error",e);}
  }else console.error("Deal upload email not configured or agency email unavailable");

@@ -43,7 +43,13 @@ export async function POST(request:Request){
 
  }
  const proposal=form.get("proposal"),contract=form.get("contract");
- if(!(proposal instanceof File)||!(contract instanceof File))return jsonError("Proposal and contract PDFs are required.",400);
+ if(!(proposal instanceof File)&&!(contract instanceof File))return jsonError("At least one proposal or agreement PDF is required.",400);
+ if((proposal!==null&&!(proposal instanceof File))||(contract!==null&&!(contract instanceof File)))return jsonError("Invalid document attachment.",400);
+ const documents:{type:string;file:File}[]=[];
+ if(proposal instanceof File&&contract instanceof File)documents.push({type:"proposal",file:proposal});
+ if(contract instanceof File)documents.push({type:"contract",file:contract});
+ else if(proposal instanceof File)documents.push({type:"contract",file:proposal});
+ for(const {file} of documents){if(file.size<100||file.size>3_000_000||file.type!=="application/pdf")return jsonError("Each PDF must be valid and under 3 MB.",400);try{const pdf=await PDFDocument.load(await file.arrayBuffer());if(!pdf.getPageCount())throw Error();}catch{return jsonError("Invalid or encrypted PDF.",415);}}
  const uploads:{type:string;file:File;path:string}[]=[];
  const dealId=randomUUID();
  if(payment_method==="manual_upi"&&qr instanceof File){
@@ -55,7 +61,7 @@ export async function POST(request:Request){
   if(error)return jsonError("Could not upload UPI QR image.",500);
   uploads.push({type:"upi_qr",file:qr,path});
  }
- for(const [type,file] of [["proposal",proposal],["contract",contract]] as [string,File][]){
+ for(const {type,file} of documents){
   if(file.size<100||file.size>3_000_000||file.type!=="application/pdf")return jsonError("Each PDF must be valid and under 3 MB.",400);
   const bytes=Buffer.from(await file.arrayBuffer());
   try{const pdf=await PDFDocument.load(bytes);if(!pdf.getPageCount())throw Error();}catch{return jsonError("Invalid or encrypted PDF.",415);}
@@ -74,8 +80,8 @@ export async function POST(request:Request){
  }
  if(!inserted){await admin().storage.from(BUCKET).remove(uploads.map(u=>u.path));return jsonError("Could not generate unique deal link. Retry.",503);}
  const rows=[
-  {deal_id:dealId,type:"proposal",title:"Project Proposal",pdf_url:uploads.find(u=>u.type==="proposal")!.path,sort_order:1},
-  {deal_id:dealId,type:"contract",title:"Service Agreement",pdf_url:uploads.find(u=>u.type==="contract")!.path,sort_order:2},
+  ...uploads.filter(u=>u.type==="proposal").map(u=>({deal_id:dealId,type:"proposal",title:"Project Proposal",pdf_url:u.path,sort_order:1})),
+  {deal_id:dealId,type:"contract",title:contract instanceof File?"Service Agreement":"Project Proposal",pdf_url:uploads.find(u=>u.type==="contract")!.path,sort_order:2},
   {deal_id:dealId,type:"invoice",title:"Initial Deposit",sort_order:3},
   {deal_id:dealId,type:"file_request",title:"Brand Assets",sort_order:4}
  ];

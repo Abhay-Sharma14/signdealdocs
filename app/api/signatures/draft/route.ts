@@ -23,7 +23,7 @@ export async function POST(request:Request){
 Return only plain text with numbered clause headings and paragraphs, separated by blank lines. Include parties, scope, deliverables, payment (only if known), timelines (only if known), confidentiality, intellectual property, termination, liability, dispute resolution, governing law, signature blocks. Never fabricate addresses, legal guarantees, pricing, dates or regulatory compliance. Use [TO BE CONFIRMED] where facts are missing. Do not claim legal advice or legal enforceability.`;
  try{
   const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${key}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.35,maxOutputTokens:5500}}),signal:AbortSignal.timeout(30000)});
-  const result=await response.json();if(!response.ok)return NextResponse.json({error:"AI drafting temporarily unavailable."},{status:502});
+  const result=await response.json();if(!response.ok){console.error("Gemini draft request failed",{status:response.status,providerStatus:result?.error?.status,providerCode:result?.error?.code});return NextResponse.json({error:response.status===429?"AI provider quota exceeded. Try again later.":"AI drafting temporarily unavailable."},{status:502});}
   const draft=String(result?.candidates?.[0]?.content?.parts?.map((p:{text?:string})=>p.text||"").join("")||"").trim();
   if(!draft)return NextResponse.json({error:"AI returned no draft."},{status:502});
   return NextResponse.json({draft,agencyName},{headers:{"Cache-Control":"no-store"}});

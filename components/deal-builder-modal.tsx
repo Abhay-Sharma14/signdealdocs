@@ -5,7 +5,52 @@ import {supabase} from "@/lib/supabase";
 type Props={currency:string;onCurrency:(currency:"INR"|"USD")=>void;onClose:()=>void;onCreated:()=>Promise<void>;onError:(message:string)=>void;defaultPayment:string};
 type Kind="proposal"|"contract";
 const todayPlus=(days:number)=>{const d=new Date();d.setDate(d.getDate()+days);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");};
-async function pdfFromText(title:string,text:string){const pdf=await PDFDocument.create();const normal=await pdf.embedFont(StandardFonts.Helvetica);const strong=await pdf.embedFont(StandardFonts.HelveticaBold);let page=pdf.addPage([595,842]);let y=785;const draw=(input:string,heading=false)=>{const font=heading?strong:normal,size=heading?14:10;const clean=input.normalize("NFKD").replace(/[^\x20-\x7e]/g," ");let line="";const flush=()=>{if(!line)return;if(y<52){page=pdf.addPage([595,842]);y=785;}page.drawText(line,{x:44,y,size,font,color:rgb(0.15,0.2,0.28)});y-=size+6;line="";};for(const word of clean.split(/\s+/)){const test=line?line+" "+word:word;if(font.widthOfTextAtSize(test,size)>505&&line)flush();line=line?line+" "+word:word;}flush();};draw(title,true);y-=14;for(const part of text.split("\n")){if(!part.trim()){y-=7;continue;}draw(part,/^(#{1,3}\s|\d+[.)]\s)/.test(part));}return new File([new Uint8Array(await pdf.save())],title.replace(/[^a-z0-9-]/gi,"-")+".pdf",{type:"application/pdf"});}
+async function pdfFromText(title:string,text:string){
+ const pdf=await PDFDocument.create();
+ const normal=await pdf.embedFont(StandardFonts.Helvetica);
+ const strong=await pdf.embedFont(StandardFonts.HelveticaBold);
+ let page=pdf.addPage([595,842]),y=785;
+ const clean=(value:string)=>value.replace(/\*{2,3}/g,"").replace(/__+/g,"").replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,"-").replace(/₹/g,"INR ").normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^\x20-\x7e]/g," ");
+ const ensure=(height:number)=>{if(y-height<52){page=pdf.addPage([595,842]);y=785;}};
+ const draw=(input:string,kind:"title"|"heading"|"paragraph"|"bullet")=>{
+  const font=kind==="title"||kind==="heading"?strong:normal;
+  const size=kind==="title"?18:kind==="heading"?13:10.5;
+  const leading=size+5;
+  const x=kind==="bullet"?62:44;
+  const width=551-x;
+  const value=clean(input).trim();
+  if(!value)return;
+  const lines:string[]=[];
+  let line="";
+  for(const word of value.split(/\s+/)){
+   const next=line?line+" "+word:word;
+   if(font.widthOfTextAtSize(next,size)<=width){line=next;continue;}
+   if(line){lines.push(line);line="";}
+   for(const ch of word){if(line&&font.widthOfTextAtSize(line+ch,size)>width){lines.push(line);line="";}line+=ch;}
+  }
+  if(line)lines.push(line);
+  if(kind==="heading"){ensure(12+leading*lines.length+20);y-=12;}
+  else ensure(leading);
+  for(let i=0;i<lines.length;i++){
+   ensure(leading);
+   if(kind==="bullet"&&i===0)page.drawText("•",{x:48,y,size,font,color:rgb(0.15,0.2,0.28)});
+   page.drawText(lines[i],{x,y,size,font,color:rgb(0.15,0.2,0.28)});
+   y-=leading;
+  }
+  y-=kind==="heading"?4:kind==="bullet"?2:5;
+ };
+ draw(title,"title");y-=12;
+ for(const raw of text.split(/\r?\n/)){
+  const part=raw.trim();
+  if(!part){y-=5;continue;}
+  if(/^(?:-{3,}|\*{3,}|_{3,})$/.test(part))continue;
+  if(/^#{1,6}\s+/.test(part)){draw(part.replace(/^#{1,6}\s+/,"").replace(/\s+#+$/,""),"heading");continue;}
+  if(/^[-*+]\s+/.test(part)){draw(part.replace(/^[-*+]\s+/,""),"bullet");continue;}
+  if(/^\*\*[^*]+\*\*$/.test(part)){draw(part,"heading");continue;}
+  draw(part,"paragraph");
+ }
+ return new File([new Uint8Array(await pdf.save())],title.replace(/[^a-z0-9-]/gi,"-")+".pdf",{type:"application/pdf"});
+}
 export function DealBuilderModal({currency,onCurrency,onClose,onCreated,onError,defaultPayment}:Props){
  const [client,setClient]=useState("");const [email,setEmail]=useState("");const [project,setProject]=useState("");const [validUntil,setValidUntil]=useState(todayPlus(14));const [amount,setAmount]=useState("");const [deposit,setDeposit]=useState("50");const [customDeposit,setCustomDeposit]=useState("40");const [method,setMethod]=useState(defaultPayment==="manual_upi"?"manual_upi":"payment_link");const [paymentLink,setPaymentLink]=useState("");const [qr,setQr]=useState<File|null>(null);
  const [defaults,setDefaults]=useState<{qr:File|null;link:string;beneficiary:string}>({qr:null,link:"",beneficiary:""});const [useSavedQr,setUseSavedQr]=useState(true);const touched=useRef(false);

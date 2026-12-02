@@ -21,5 +21,18 @@ export async function POST(request:Request){
   if(error.code==="42501")return jsonError("Feedback storage permissions are not configured. Please contact support.",503);
   return jsonError("We couldn't save your feedback right now. Please try again later.",500);
  }
- return Response.json({ok:true},{status:201});
+ // Feedback storage is authoritative; notification failure must not lose feedback.
+ const key=process.env.RESEND_API_KEY?.trim();
+ const from=process.env.RESEND_FROM_EMAIL?.trim();
+ const to=process.env.FEEDBACK_TO_EMAIL?.trim();
+ let emailSent=false;
+ if(key&&from&&to){
+  try{
+   const label=body.type==="bug"?"Bug Report":"Feature Request";
+   const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify({from,to:[to],subject:`[SignDealDocs] ${label}`,text:`New SignDealDocs feedback\n\nType: ${label}\nSubmitted by: ${email||"Anonymous"}\n\n${body.message.trim()}`,...(email?{reply_to:email}:{})}),signal:AbortSignal.timeout(10000)});
+   emailSent=response.ok;
+   if(!emailSent)console.error("Feedback notification failed",{status:response.status});
+  }catch(error){console.error("Feedback notification transport failed",{name:error instanceof Error?error.name:"Unknown"});}
+ }else console.warn("Feedback notification configuration missing",{hasKey:Boolean(key),hasFrom:Boolean(from),hasRecipient:Boolean(to)});
+ return Response.json({ok:true,emailSent},{status:201});
 }

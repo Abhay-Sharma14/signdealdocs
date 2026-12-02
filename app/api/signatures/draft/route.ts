@@ -18,9 +18,12 @@ export async function POST(request:Request){
  const key=process.env.GEMINI_API_KEY?.trim();if(!key)return NextResponse.json({error:"AI service not configured."},{status:503});
  const {data:agency}=await getSupabaseAdmin().from("agency_settings").select("agency_name").eq("owner_id",user.id).maybeSingle();
  const agencyName=agency?.agency_name||"The Agency";
- const instruction=refinement==="stricter"?"Strengthen clearly drafted risk allocation and remedies without inventing terms.":refinement==="simplify"?"Use clear, plain language while preserving essential protections.":refinement==="payment"?"Add payment schedule, invoicing, late-payment and refund clauses only when supported by the scope; otherwise use editable placeholders.":"";
- const prompt=`Draft a professional, editable ${type} for an agency. Governing law preference: ${law}. Title: ${title}. Agency: ${agencyName}. Counterparty: ${signer}. Scope and commercial facts: ${scope}. Today: ${new Date().toISOString().slice(0,10)}. ${instruction} ${previous?"Revise this prior draft: "+previous:""}.
-Return only plain text with numbered clause headings and paragraphs, separated by blank lines. Include parties, scope, deliverables, payment (only if known), timelines (only if known), confidentiality, intellectual property, termination, liability, dispute resolution, governing law, signature blocks. Never fabricate addresses, legal guarantees, pricing, dates or regulatory compliance. Use [TO BE CONFIRMED] where facts are missing. Do not claim legal advice or legal enforceability.`;
+ const ownerName=String(user.user_metadata?.full_name||user.user_metadata?.name||"").trim();
+ const ownerEmail=user.email||"";
+ const jurisdiction=law==="India (Indian Contract Act)"?"New Delhi, India (proposed forum, subject to applicable law and competent jurisdiction)":law;
+ const instruction=refinement==="stricter"?"Strengthen clearly drafted risk allocation and remedies without inventing terms.":refinement==="simplify"?"Use clear, plain language while preserving essential protections.":refinement==="payment"?"Add payment schedule, invoicing, late-payment and refund clauses only when supported by the scope; otherwise omit unsupported terms.":"";
+ const prompt=`Draft a professional, editable ${type} for an agency. Governing law preference: ${law}. Proposed jurisdiction: ${jurisdiction}. Title: ${title}. Agency: ${agencyName}. Agency authorized representative: ${ownerName||"Authorized Signatory"}. Agency contact email: ${ownerEmail}. Counterparty: ${signer}. Scope and commercial facts: ${scope}. Today: ${new Date().toISOString().slice(0,10)}. ${instruction} ${previous?"Revise this prior draft: "+previous:""}.
+Return only plain text with numbered clause headings and paragraphs, separated by blank lines. Include parties, scope, deliverables, payment (only if known), timelines (only if known), confidentiality, intellectual property, termination, liability, dispute resolution, governing law, signature blocks. Never fabricate addresses, legal guarantees, pricing, dates or regulatory compliance. Never output square brackets, placeholder tokens, INSERT instructions or TO BE CONFIRMED. Omit unknown optional facts; do not invent essential commercial terms. Use the supplied agency name, representative name (if available), email and counterparty name in signature blocks with blank signature lines; do not imply anyone has already signed. Do not claim legal advice or legal enforceability.`;
  const models=["gemini-2.5-flash","gemini-2.5-flash-lite","gemini-3-flash-preview"];
  let quotaLimited=false;
  for(const model of models){
@@ -35,7 +38,7 @@ Return only plain text with numbered clause headings and paragraphs, separated b
    }
    const candidate=result?.candidates?.[0];
    const draft=String(candidate?.content?.parts?.filter((p:{thought?:boolean})=>!p.thought).map((p:{text?:string})=>p.text||"").join("")||"").trim();
-   if(draft&&candidate?.finishReason==="STOP")return NextResponse.json({draft,agencyName},{headers:{"Cache-Control":"no-store"}});
+   if(draft&&!/\[|TO BE CONFIRMED/i.test(draft)&&candidate?.finishReason==="STOP")return NextResponse.json({draft,agencyName},{headers:{"Cache-Control":"no-store"}});
    console.warn("Gemini draft incomplete",{model,finishReason:candidate?.finishReason});
   }catch(error){console.error("Gemini draft transport failure",{model,name:error instanceof Error?error.name:"Unknown"});}
  }

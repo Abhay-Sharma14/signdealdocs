@@ -1,0 +1,24 @@
+name: V2 regression
+on:
+  push:
+    branches: [feat/payment-tracking-v2-20261120]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node --test tests/*.test.cjs
+      - run: npm run lint
+        if: ${{ !cancelled() }}
+      - run: npx tsc --noEmit
+        if: ${{ !cancelled() }}
+      - run: npm run build
+        if: ${{ !cancelled() }}

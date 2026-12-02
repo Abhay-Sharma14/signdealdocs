@@ -15,17 +15,29 @@ export async function POST(request:Request){
  const {data:withinQuota,error:quotaError}=await getSupabaseAdmin().rpc("consume_ai_proposal_quota",{p_user_id:user.id});
  if(quotaError)return NextResponse.json({error:"AI quota unavailable. Apply the existing AI quota migration."},{status:503});
  if(!withinQuota)return NextResponse.json({error:"AI generation limit reached. Try again later."},{status:429});
- const key=process.env.GEMINI_API_KEY;if(!key)return NextResponse.json({error:"AI service not configured."},{status:503});
+ const key=process.env.GEMINI_API_KEY?.trim();if(!key)return NextResponse.json({error:"AI service not configured."},{status:503});
  const {data:agency}=await getSupabaseAdmin().from("agency_settings").select("agency_name").eq("owner_id",user.id).maybeSingle();
  const agencyName=agency?.agency_name||"The Agency";
  const instruction=refinement==="stricter"?"Strengthen clearly drafted risk allocation and remedies without inventing terms.":refinement==="simplify"?"Use clear, plain language while preserving essential protections.":refinement==="payment"?"Add payment schedule, invoicing, late-payment and refund clauses only when supported by the scope; otherwise use editable placeholders.":"";
  const prompt=`Draft a professional, editable ${type} for an agency. Governing law preference: ${law}. Title: ${title}. Agency: ${agencyName}. Counterparty: ${signer}. Scope and commercial facts: ${scope}. Today: ${new Date().toISOString().slice(0,10)}. ${instruction} ${previous?"Revise this prior draft: "+previous:""}.
 Return only plain text with numbered clause headings and paragraphs, separated by blank lines. Include parties, scope, deliverables, payment (only if known), timelines (only if known), confidentiality, intellectual property, termination, liability, dispute resolution, governing law, signature blocks. Never fabricate addresses, legal guarantees, pricing, dates or regulatory compliance. Use [TO BE CONFIRMED] where facts are missing. Do not claim legal advice or legal enforceability.`;
- try{
-  const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${key}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.35,maxOutputTokens:5500}}),signal:AbortSignal.timeout(30000)});
-  const result=await response.json();if(!response.ok){console.error("Gemini draft request failed",{status:response.status,providerStatus:result?.error?.status,providerCode:result?.error?.code});return NextResponse.json({error:response.status===429?"AI provider quota exceeded. Try again later.":"AI drafting temporarily unavailable."},{status:502});}
-  const draft=String(result?.candidates?.[0]?.content?.parts?.map((p:{text?:string})=>p.text||"").join("")||"").trim();
-  if(!draft)return NextResponse.json({error:"AI returned no draft."},{status:502});
-  return NextResponse.json({draft,agencyName},{headers:{"Cache-Control":"no-store"}});
- }catch{return NextResponse.json({error:"AI drafting timed out. Try again."},{status:504});}
+ const models=["gemini-2.5-flash","gemini-2.5-flash-lite","gemini-3-flash-preview"];
+ let quotaLimited=false;
+ for(const model of models){
+  try{
+   const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.35,maxOutputTokens:8192}}),signal:AbortSignal.timeout(15000)});
+   const result=await response.json();
+   if(!response.ok){
+    console.error("Gemini draft request failed",{model,status:response.status,providerStatus:result?.error?.status,providerCode:result?.error?.code});
+    if(response.status===401||response.status===403)return NextResponse.json({error:"AI provider access denied. Check Gemini API key permissions and billing."},{status:502});
+    if(response.status===429)quotaLimited=true;
+    continue;
+   }
+   const candidate=result?.candidates?.[0];
+   const draft=String(candidate?.content?.parts?.filter((p:{thought?:boolean})=>!p.thought).map((p:{text?:string})=>p.text||"").join("")||"").trim();
+   if(draft&&candidate?.finishReason==="STOP")return NextResponse.json({draft,agencyName},{headers:{"Cache-Control":"no-store"}});
+   console.warn("Gemini draft incomplete",{model,finishReason:candidate?.finishReason});
+  }catch(error){console.error("Gemini draft transport failure",{model,name:error instanceof Error?error.name:"Unknown"});}
+ }
+ return NextResponse.json({error:quotaLimited?"AI provider quota exceeded. Try again later.":"AI drafting unavailable across configured models. Please retry or upload a PDF."},{status:quotaLimited?429:502});
 }

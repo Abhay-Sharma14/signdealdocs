@@ -1,0 +1,3 @@
+export function certificateId(id:string){return "SDD-"+id;}
+export function signatureTimestamp(value:string){const d=new Date(value);const date=new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"Asia/Kolkata"}).format(d);const time=new Intl.DateTimeFormat("en-US",{hour:"numeric",minute:"2-digit",second:"2-digit",timeZone:"Asia/Kolkata"}).format(d);return date+", "+time+" IST ("+d.toISOString()+")";}
+export const signatureLegalText="Electronic signatures may be legally recognized under applicable e-signature laws including the Information Technology Act, 2000 (India), ESIGN Act (US), and UETA, subject to applicable requirements. Hashes help verify source document and signature image integrity.";

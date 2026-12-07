@@ -1,4 +1,4 @@
-import {createHmac,randomInt,timingSafeEqual} from "node:crypto";
+import {createHmac,randomInt,randomBytes,timingSafeEqual} from "node:crypto";
 import {getSupabaseAdmin} from "@/lib/supabase-admin";
 export function otpDigest(id:string,code:string){
  const secret=process.env.SIGNING_OTP_SECRET;
@@ -22,7 +22,7 @@ export async function sendSigningOtp(id:string,email:string){
  if(!response.ok)throw Error("Verification email could not be sent");
  return true;
 }
-export async function consumeSigningOtp(id:string,code:string){
+export async function verifySigningOtp(id:string,code:string){
  if(!/^\d{6}$/.test(code))return null;
  const table=getSupabaseAdmin().from("signature_email_otp");
  const {data:row,error}=await table.select("*").eq("request_id",id).maybeSingle();
@@ -30,6 +30,17 @@ export async function consumeSigningOtp(id:string,code:string){
  const expected=Buffer.from(otpDigest(id,code),"hex"),actual=Buffer.from(row.digest,"hex");
  const valid=actual.length===expected.length&&timingSafeEqual(actual,expected);
  const now=new Date().toISOString();
- const {data,error:updateError}=await table.update({attempts:row.attempts+1,...(valid?{verified_at:now}:{})}).eq("request_id",id).eq("digest",row.digest).eq("sent_at",row.sent_at).eq("attempts",row.attempts).is("verified_at",null).gt("expires_at",now).select("request_id").maybeSingle();
- return valid&&!updateError&&data?now:null;
+ const proof=randomBytes(32).toString("hex");
+ const {data,error:updateError}=await table.update({attempts:row.attempts+1,...(valid?{verified_at:now,digest:otpDigest(id,proof),expires_at:new Date(Date.now()+900000).toISOString()}:{})}).eq("request_id",id).eq("digest",row.digest).eq("sent_at",row.sent_at).eq("attempts",row.attempts).is("verified_at",null).gt("expires_at",now).select("request_id").maybeSingle();
+ return valid&&!updateError&&data?proof:null;
+}
+
+export async function consumeSigningOtp(id:string,proof:string){
+ if(!/^[a-f0-9]{64}$/.test(proof))return null;
+ const table=getSupabaseAdmin().from("signature_email_otp");
+ const digest=otpDigest(id,proof);
+ const {data:row,error}=await table.select("verified_at").eq("request_id",id).eq("digest",digest).gt("expires_at",new Date().toISOString()).not("verified_at","is",null).maybeSingle();
+ if(error||!row)return null;
+ const {data}=await table.delete().eq("request_id",id).eq("digest",digest).gt("expires_at",new Date().toISOString()).select("request_id").maybeSingle();
+ return data?row.verified_at:null;
 }

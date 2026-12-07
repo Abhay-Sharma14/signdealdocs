@@ -26,5 +26,5 @@ export function PricingCheckoutButton({plan,className=""}:{plan:Plan;region?:"in
    window.location.assign(url);
   }catch(e){setError(e instanceof Error?e.message:"Could not open checkout.");setLoading(false);}
  }
- return <div className="w-full"><button type="button" onClick={()=>void start()} disabled={loading} className={`w-full rounded-xl bg-violet-600 px-5 py-3.5 text-center text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-60 ${className}`}>{loading?"Opening secure checkout…":plan==="starter"?"Start for free":plan==="pro"?"Start 14-day Free Trial":"Get Agency Plan"}</button>{error&&<p role="alert" className="mt-2 text-xs text-rose-700">{error}</p>}</div>;
+ return <div className="w-full"><button type="button" onClick={()=>void start()} disabled={loading} className={`w-full rounded-xl bg-blue-600 px-5 py-3.5 text-center text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-60 ${className}`}>{loading?"Opening secure checkout…":plan==="starter"?"Start for free":plan==="pro"?"Start 14-day Free Trial":"Get Agency Plan"}</button>{error&&<p role="alert" className="mt-2 text-xs text-rose-700">{error}</p>}</div>;
 }

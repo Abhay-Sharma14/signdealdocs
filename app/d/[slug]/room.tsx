@@ -10,6 +10,21 @@ type Event={id:string;action:string;created_at:string};
 type UploadedAsset={id:string;deal_item_id:string;name:string;size:number|null};
 
 export function AgencyDealRoom({token}:{token:string}){
+ const [proof,setProof]=useState("");
+ const [code,setCode]=useState("");
+ const [otpBusy,setOtpBusy]=useState(false);
+ const [otpMessage,setOtpMessage]=useState("");
+ const [otpSent,setOtpSent]=useState(false);
+ async function otpAction(action:"send"|"verify"){
+  setOtpBusy(true);setOtpMessage("");
+  try{
+   const r=await fetch(`/api/deal-rooms/${encodeURIComponent(token)}/verify`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,code})});
+   const p=await r.json();if(!r.ok)throw Error(p.error||"Verification failed.");
+   if(action==="send"){setOtpSent(true);setCode("");setOtpMessage("Code sent to your registered email.");}
+   else{setProof(p.proof);setCode("");}
+  }catch(e){setOtpMessage(e instanceof Error?e.message:"Verification failed.");}
+  finally{setOtpBusy(false);}
+ }
  const [deal,setDeal]=useState<Deal|null>(null);
  const [items,setItems]=useState<Item[]>([]);
  const [events,setEvents]=useState<Event[]>([]);
@@ -88,15 +103,15 @@ export function AgencyDealRoom({token}:{token:string}){
  },[token,deal?.payment_notified_at,deal?.status]);
  async function sign(png:string){
   if(!active)return;
-  const r=await fetch(`/api/deal-rooms/${encodeURIComponent(token)}/items/${active.id}/sign`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({signatureImage:png,consent:true})});
-  const p=await r.json();if(!r.ok)throw Error(p.error||"Signing failed.");
+  const r=await fetch(`/api/deal-rooms/${encodeURIComponent(token)}/items/${active.id}/sign`,{method:"POST",headers:{"Content-Type":"application/json","x-deal-proof":proof},body:JSON.stringify({signatureImage:png,consent:true})});
+  const p=await r.json();if(r.status===403)setProof("");if(!r.ok)throw Error(p.error||"Signing failed.");
   setActive(null);await load();setError("Contract Signed! Your deposit step is now available for review.");
  }
  async function notifyAgency(){
   if(notifying||deal?.payment_notified_at)return;
   setNotifying(true);setError("");
   try{
-   const r=await fetch(`/api/deal-rooms/${encodeURIComponent(token)}/payment-notification`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({reference:paymentReference})});
+   const r=await fetch(`/api/deal-rooms/${encodeURIComponent(token)}/payment-notification`,{method:"POST",headers:{"Content-Type":"application/json","x-deal-proof":proof},body:JSON.stringify({reference:paymentReference})});
    const p=await r.json();if(!r.ok)throw Error(p.error||"Could not notify agency.");
    // Update local state only: do not reload the deal room or reset its scroll position.
    setDeal(current=>current?{...current,payment_notified_at:new Date().toISOString(),payment_reference:paymentReference}:current);
@@ -111,13 +126,14 @@ export function AgencyDealRoom({token}:{token:string}){
   if(!file)return;setBusy(item.id);setError("");setUploadSuccess(null);
   try{
    const f=new FormData();f.set("file",file);
-   const r=await fetch(`/api/deal-rooms/${encodeURIComponent(token)}/items/${item.id}/upload`,{method:"POST",body:f});
+   const r=await fetch(`/api/deal-rooms/${encodeURIComponent(token)}/items/${item.id}/upload`,{method:"POST",headers:{"x-deal-proof":proof},body:f});
    const p=await r.json();if(!r.ok)throw Error(p.error||"Upload failed.");await load();setUploadSuccess({id:item.id,message:p.emailSent===false?"File uploaded successfully. The agency can view it in their dashboard, but the notification email could not be sent.":"File uploaded successfully. The agency has been notified."});
   }catch(e){setError(e instanceof Error?e.message:"Upload failed.");}finally{setBusy("");}
  }
  if(loading)return <main className="flex min-h-screen items-center justify-center bg-[#f7f8fc] p-6 text-sm text-slate-500">Opening your secure client portal…</main>;
  if(!deal)return <main className="mx-auto max-w-xl p-12 text-center"><h1 className="text-2xl font-bold">Deal room unavailable</h1><p className="mt-3 text-slate-600">{error||"Ask the agency for a new link."}</p></main>;
  if(items.length===0)return <LegacyPortal slug={token}/>;
+ if(!proof)return <main className="min-h-dvh overflow-y-auto bg-slate-50 p-6"><section className="mx-auto mt-16 max-w-md space-y-4 rounded-2xl border bg-white p-8 shadow-sm"><p className="text-sm font-bold text-indigo-600">{deal.brand_name}</p><h1 className="text-2xl font-bold">Verify your email</h1><p className="text-sm text-slate-600">To continue to your Deal Room, verify the email registered by your agency.</p><button disabled={otpBusy} onClick={()=>void otpAction("send")} className="w-full rounded-xl border border-indigo-300 p-3 font-semibold text-indigo-700 disabled:opacity-50">{otpSent?"Resend code":"Send verification code"}</button>{otpSent&&<><label className="block text-sm font-semibold">Verification code<input className="mt-2 w-full rounded-xl border p-3" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={e=>setCode(e.target.value.replace(/[^0-9]/g,""))}/></label><button disabled={otpBusy||code.length!==6} onClick={()=>void otpAction("verify")} className="w-full rounded-xl bg-indigo-600 p-3 font-bold text-white disabled:opacity-50">Verify OTP</button></>}{otpMessage&&<p role="status" className="text-sm text-slate-600">{otpMessage}</p>}</section></main>;
  const brand=deal.brand_name&&deal.brand_name!=="Your Agency"?deal.brand_name:"Your Agency";
  const color=/^#[0-9a-fA-F]{6}$/.test(deal.brand_color)?deal.brand_color:"#4f46e5";
  const proposal=items.find(i=>i.type==="proposal");
@@ -145,7 +161,7 @@ export function AgencyDealRoom({token}:{token:string}){
      {deal.logo_url?<Image unoptimized width={44} height={44} src={deal.logo_url} alt={`${brand} logo`} className="h-11 w-11 rounded-xl border border-slate-100 object-contain p-1"/>:<div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-lg font-extrabold text-white shadow-sm" style={{backgroundColor:color}}>{brand.slice(0,1).toUpperCase()}</div>}
      <div className="min-w-0"><p className="truncate text-base font-extrabold tracking-tight sm:text-lg">{brand}</p><p className="hidden text-xs text-slate-500 sm:block">Agency client experience</p></div>
     </div>
-    <span className="shrink-0 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-2 text-[10px] font-semibold text-slate-600 sm:px-4 sm:text-xs">🔒 Secure Client Portal</span>
+    <span className="shrink-0 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-2 text-[10px] font-semibold text-slate-600 sm:px-4 sm:text-xs">✓ Email verified</span>
    </div>
   </header>
   <main ref={scrollRef} className="mx-auto min-h-0 w-full max-w-5xl flex-1 space-y-6 overflow-y-auto overscroll-contain px-6 pb-8 pt-8 sm:pt-10">

@@ -1,3 +1,4 @@
+import {dealVerified} from "@/lib/deal-otp";
 import {randomUUID,createHash} from "node:crypto";
 import {PDFDocument,StandardFonts,rgb} from "pdf-lib";
 import {admin,BUCKET,publicDeal,jsonError,urlFor} from "@/lib/deal-room";
@@ -6,6 +7,7 @@ type C={params:Promise<{shareToken:string;itemId:string}>};
 export async function POST(request:Request,{params}:C){
  const {shareToken,itemId}=await params;const deal=await publicDeal(shareToken);
  if(!deal)return jsonError("Link expired or revoked.",404);
+ if(!await dealVerified(request,deal.id))return jsonError("Verify your email before continuing.",403);
  if(Number(request.headers.get("content-length")||0)>500_000)return jsonError("Signature too large.",413);
  let body:{signatureImage?:unknown;consent?:unknown};
  try{body=await request.json();}catch{return jsonError("Invalid request.",400);}

@@ -1,3 +1,4 @@
+import {sendSigningOtp,consumeSigningOtp} from "@/lib/signing-otp";
 import {certificateId,signatureTimestamp,signatureLegalText} from "@/lib/signature-metadata";
 import {agencySender,emailUrl,emailCard,signedFilename} from "@/lib/transactional-email";
 import { createHash, createHmac, randomUUID } from "node:crypto";
@@ -25,13 +26,19 @@ export async function GET(_request:Request,{params}:Context){
  const {data:signature}=row.signature_path?await storage.createSignedUrl(row.signature_path,300):{data:null};
  const {data:branding}=await getSupabaseAdmin().from("agency_settings").select("agency_name,logo_url,brand_color").eq("owner_id",row.owner_id).maybeSingle();
  const {data:evidence}=row.signed_at?await getSupabaseAdmin().from("signature_events").select("document_sha256").eq("signature_request_id",row.id).eq("event_type","signed").limit(1).maybeSingle():{data:null};
- return NextResponse.json({signer_email:row.signed_at?row.signer_email:null,certificate_id:row.signed_at?certificateId(row.id):null,document_sha256:evidence?.document_sha256||null,agency_name:branding?.agency_name||"Your Agency",agency_logo:branding?.logo_url||null,brand_color:branding?.brand_color||"#4f46e5",title:row.title,signer_name:row.signer_name,original_name:row.original_name,pdf_url:pdf?.signedUrl??null,signature_url:signature?.signedUrl??null,signed_at:row.signed_at,pages},{headers:{"Cache-Control":"no-store, private","Referrer-Policy":"no-referrer"}});
+ return NextResponse.json({email_verified_at:row.signed_at?row.email_verified_at:null,signer_email:row.signed_at?row.signer_email:null,certificate_id:row.signed_at?certificateId(row.id):null,document_sha256:evidence?.document_sha256||null,agency_name:branding?.agency_name||"Your Agency",agency_logo:branding?.logo_url||null,brand_color:branding?.brand_color||"#4f46e5",title:row.title,signer_name:row.signer_name,original_name:row.original_name,pdf_url:pdf?.signedUrl??null,signature_url:signature?.signedUrl??null,signed_at:row.signed_at,pages},{headers:{"Cache-Control":"no-store, private","Referrer-Policy":"no-referrer"}});
 }
 export async function POST(request:Request,{params}:Context){
  const {token}=await params;
  const row=await find(token);
  if(!row)return NextResponse.json({error:"Link unavailable."},{status:404});
  if(row.signed_at)return NextResponse.json({error:"Already signed."},{status:409});
+ if(request.headers.get("content-type")?.includes("application/json")){
+  try{const body=await request.json();if(body.action!=="send_otp")return NextResponse.json({error:"Invalid action."},{status:400});
+   const sent=await sendSigningOtp(row.id,row.signer_email);
+   return NextResponse.json(sent?{ok:true}:{error:"Please wait before requesting another code."},{status:sent?200:429});
+  }catch{return NextResponse.json({error:"Unable to send verification code. Try again later."},{status:503});}
+ }
  const length=Number(request.headers.get("content-length")??"0");
  if(length>600_000)return NextResponse.json({error:"Signature too large."},{status:413});
  let form:FormData;
@@ -44,12 +51,15 @@ export async function POST(request:Request,{params}:Context){
  const bytes=Buffer.from(await file.arrayBuffer());
  if(!bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return NextResponse.json({error:"Invalid PNG signature."},{status:415});
  try{const probe=await PDFDocument.create();await probe.embedPng(bytes);}catch{return NextResponse.json({error:"Signature PNG could not be decoded."},{status:415});}
+ let emailVerifiedAt:string|null;
+ try{emailVerifiedAt=await consumeSigningOtp(row.id,String(form.get("otp")??""));}catch{return NextResponse.json({error:"Email verification unavailable."},{status:503});}
+ if(!emailVerifiedAt)return NextResponse.json({error:"Invalid, expired or used verification code. Request a new code if needed."},{status:403});
  const path=`signatures/${row.owner_id}/${randomUUID()}-signed.png`;
  const storage=getSupabaseAdmin().storage.from(bucket);
  const {error:uploadError}=await storage.upload(path,bytes,{contentType:"image/png",upsert:false});
  if(uploadError)return NextResponse.json({error:"Could not store signature."},{status:500});
  const signedAt=new Date().toISOString();
- const {data,error}=await getSupabaseAdmin().from("signature_requests").update({signature_path:path,signed_at:signedAt,consent_text:"I reviewed the document and agree to sign electronically."}).eq("id",row.id).is("signed_at",null).is("revoked_at",null).gt("expires_at",signedAt).select("id").maybeSingle();
+ const {data,error}=await getSupabaseAdmin().from("signature_requests").update({signature_path:path,signed_at:signedAt,email_verified_at:emailVerifiedAt,consent_text:"I reviewed the document and agree to sign electronically."}).eq("id",row.id).is("signed_at",null).is("revoked_at",null).gt("expires_at",signedAt).select("id").maybeSingle();
  if(error||!data){
   await storage.remove([path]);
   if(error){
@@ -105,5 +115,5 @@ export async function POST(request:Request,{params}:Context){
   ]);
   [clientEmailSent,agencyEmailSent]=notifications;
  }
- return NextResponse.json({agency_name:agencyName,signer_email:row.signer_email,certificate_id:certificateId(row.id),document_sha256:evidenceSaved?documentHash:null,signed_at:signedAt,evidence_saved:evidenceSaved,pdf_ready:pdfReady,client_email_sent:clientEmailSent,agency_email_sent:agencyEmailSent},{headers:{"Cache-Control":"no-store"}});
+ return NextResponse.json({email_verified_at:emailVerifiedAt,agency_name:agencyName,signer_email:row.signer_email,certificate_id:certificateId(row.id),document_sha256:evidenceSaved?documentHash:null,signed_at:signedAt,evidence_saved:evidenceSaved,pdf_ready:pdfReady,client_email_sent:clientEmailSent,agency_email_sent:agencyEmailSent},{headers:{"Cache-Control":"no-store"}});
 }

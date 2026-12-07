@@ -1,13 +1,14 @@
 @import "tailwindcss";
 
 :root {
-  --brand-primary: #5144d5;
-  --brand-hover: #4335bd;
-  --brand-soft: #f1edff;
-  --brand-border: #d7ccff;
-  --brand-text: #3538a8;
-  --brand-glow: rgba(103, 66, 223, 0.18);
-  --background: #fbfaff;
+  color-scheme: light;
+  --brand-primary: #2563eb;
+  --brand-hover: #1d4ed8;
+  --brand-soft: #eff6ff;
+  --brand-border: #bfdbfe;
+  --brand-text: #1e40af;
+  --brand-glow: rgba(37, 99, 235, 0.18);
+  --background: #f8fafc;
   --foreground: #111c33;
 }
 
@@ -49,10 +50,10 @@ body {
 }
 
 .saas-grid-bg {
-  background-color: #fbfaff;
+  background-color: #f8fafc;
   background-image:
-    radial-gradient(at 0% 0%, rgba(108, 77, 230, 0.06) 0px, transparent 50%),
-    radial-gradient(at 100% 0%, rgba(171, 139, 250, 0.06) 0px, transparent 50%),
+    radial-gradient(at 0% 0%, rgba(37, 99, 235, 0.06) 0px, transparent 50%),
+    radial-gradient(at 100% 0%, rgba(96, 165, 250, 0.06) 0px, transparent 50%),
     linear-gradient(to right, rgba(15, 23, 42, 0.025) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(15, 23, 42, 0.025) 1px, transparent 1px);
   background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;

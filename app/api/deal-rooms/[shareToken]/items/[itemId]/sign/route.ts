@@ -37,9 +37,9 @@ export async function POST(request:Request,{params}:C){
  const path=`rooms/${deal.user_id}/${deal.id}/signed-${item.id}-${randomUUID()}.pdf`;
  const {error:uploadError}=await admin().storage.from(BUCKET).upload(path,signed,{contentType:"application/pdf",upsert:false});
  if(uploadError)return jsonError("Could not save signed PDF.",503);
- const {data:updated,error}=await admin().from("deal_items").update({signed_pdf_url:path,status:"signed"}).eq("id",item.id).eq("deal_id",deal.id).eq("status","pending").is("signed_pdf_url",null).select("id").maybeSingle();
+ const {data:updated,error}=await admin().from("deal_items").update({signed_pdf_url:path,status:"signed",original_sha256:createHash("sha256").update(original).digest("hex"),signed_sha256:createHash("sha256").update(signed).digest("hex"),signature_sha256:createHash("sha256").update(png).digest("hex")}).eq("id",item.id).eq("deal_id",deal.id).eq("status","pending").is("signed_pdf_url",null).select("id").maybeSingle();
  if(error||!updated){await admin().storage.from(BUCKET).remove([path]);return jsonError("Contract state changed. Refresh.",409);}
  await admin().from("deals").update({status:"signed",signed_at:new Date().toISOString()}).eq("id",deal.id).eq("status","sent");
- const {data:audit}=await admin().from("audit_log").insert({deal_id:deal.id,action:"signed",actor_email:deal.client_email}).select("id").maybeSingle();
+ const {data:audit}=await admin().from("audit_log").insert({deal_id:deal.id,action:"signed",actor_email:deal.client_email,evidence:{consent:true,email_verified:true,item_id:item.id,original_sha256:createHash("sha256").update(original).digest("hex"),signed_sha256:createHash("sha256").update(signed).digest("hex"),signature_sha256:createHash("sha256").update(png).digest("hex")}}).select("id").maybeSingle();
  return Response.json({ok:true,signedPdfUrl:await urlFor(path),auditId:audit?.id??null,originalSha256:createHash("sha256").update(original).digest("hex")});
 }

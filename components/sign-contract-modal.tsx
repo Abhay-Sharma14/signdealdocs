@@ -6,13 +6,16 @@ export function SignContractModal({pdfUrl,brandColor,onClose,onSign,verification
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState("");
  const closeRef=useRef<HTMLButtonElement>(null);
+ useEffect(()=>{closeRef.current?.focus();},[]);
  useEffect(()=>{
-  closeRef.current?.focus();
   const previous=document.body.style.overflow;
   document.body.style.overflow="hidden";
+  return()=>{document.body.style.overflow=previous;};
+ },[]);
+ useEffect(()=>{
   const key=(e:KeyboardEvent)=>{if(e.key==="Escape"&&!busy)onClose();};
   document.addEventListener("keydown",key);
-  return()=>{document.body.style.overflow=previous;document.removeEventListener("keydown",key);};
+  return()=>{document.removeEventListener("keydown",key);};
  },[busy,onClose]);
  async function submit(png:string){
   setError("");setBusy(true);

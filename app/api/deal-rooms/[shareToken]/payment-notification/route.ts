@@ -1,3 +1,4 @@
+import {dealVerified} from "@/lib/deal-otp";
 import {agencySender,emailUrl,emailCard} from "@/lib/transactional-email";
 import {admin,publicDeal,jsonError} from "@/lib/deal-room";
 export const runtime="nodejs";
@@ -6,6 +7,7 @@ export async function POST(request:Request,{params}:C){
  const {shareToken}=await params;
  const deal=await publicDeal(shareToken);
  if(!deal)return jsonError("Deal unavailable.",404);
+ if(!await dealVerified(request,deal.id))return jsonError("Verify your email before continuing.",403);
  if(!["manual_upi","payment_link"].includes(deal.payment_method))return jsonError("This deal does not support payment reporting.",400);
  if(deal.paid_at||deal.status==="paid")return jsonError("Payment already confirmed.",409);
  const {data:contract}=await admin().from("deal_items").select("status").eq("deal_id",deal.id).eq("type","contract").maybeSingle();

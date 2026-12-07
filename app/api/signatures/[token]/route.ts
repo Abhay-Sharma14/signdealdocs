@@ -1,4 +1,4 @@
-import {sendSigningOtp,consumeSigningOtp} from "@/lib/signing-otp";
+import {sendSigningOtp,verifySigningOtp,consumeSigningOtp} from "@/lib/signing-otp";
 import {certificateId,signatureTimestamp,signatureLegalText} from "@/lib/signature-metadata";
 import {agencySender,emailUrl,emailCard,signedFilename} from "@/lib/transactional-email";
 import { createHash, createHmac, randomUUID } from "node:crypto";
@@ -20,12 +20,13 @@ export async function GET(_request:Request,{params}:Context){
  const row=await find(token);
  if(!row)return NextResponse.json({error:"This signature link is unavailable or expired."},{status:404});
  const storage=getSupabaseAdmin().storage.from(bucket);
- const {data:pdf}=await storage.createSignedUrl(row.document_path,300);
- let pages:{width:number;height:number}[]=[];
- if(!row.signed_at){const source=await storage.download(row.document_path);if(!source.error&&source.data){try{const doc=await PDFDocument.load(await source.data.arrayBuffer());pages=doc.getPages().map(p=>({width:p.getWidth(),height:p.getHeight()}));}catch{}}}
- const {data:signature}=row.signature_path?await storage.createSignedUrl(row.signature_path,300):{data:null};
- const {data:branding}=await getSupabaseAdmin().from("agency_settings").select("agency_name,logo_url,brand_color").eq("owner_id",row.owner_id).maybeSingle();
- const {data:evidence}=row.signed_at?await getSupabaseAdmin().from("signature_events").select("document_sha256").eq("signature_request_id",row.id).eq("event_type","signed").limit(1).maybeSingle():{data:null};
+ const [{data:pdf},{data:signature},{data:branding},{data:evidence}]=await Promise.all([
+ storage.createSignedUrl(row.document_path,300),
+ row.signature_path?storage.createSignedUrl(row.signature_path,300):Promise.resolve({data:null}),
+ getSupabaseAdmin().from("agency_settings").select("agency_name,logo_url,brand_color").eq("owner_id",row.owner_id).maybeSingle(),
+ row.signed_at?getSupabaseAdmin().from("signature_events").select("document_sha256").eq("signature_request_id",row.id).eq("event_type","signed").limit(1).maybeSingle():Promise.resolve({data:null})
+ ]);
+ const pages: {width:number;height:number}[]=[];
  return NextResponse.json({email_verified_at:row.signed_at?row.email_verified_at:null,signer_email:row.signed_at?row.signer_email:null,certificate_id:row.signed_at?certificateId(row.id):null,document_sha256:evidence?.document_sha256||null,agency_name:branding?.agency_name||"Your Agency",agency_logo:branding?.logo_url||null,brand_color:branding?.brand_color||"#4f46e5",title:row.title,signer_name:row.signer_name,original_name:row.original_name,pdf_url:pdf?.signedUrl??null,signature_url:signature?.signedUrl??null,signed_at:row.signed_at,pages},{headers:{"Cache-Control":"no-store, private","Referrer-Policy":"no-referrer"}});
 }
 export async function POST(request:Request,{params}:Context){
@@ -34,7 +35,7 @@ export async function POST(request:Request,{params}:Context){
  if(!row)return NextResponse.json({error:"Link unavailable."},{status:404});
  if(row.signed_at)return NextResponse.json({error:"Already signed."},{status:409});
  if(request.headers.get("content-type")?.includes("application/json")){
-  try{const body=await request.json();if(body.action!=="send_otp")return NextResponse.json({error:"Invalid action."},{status:400});
+  try{const body=await request.json();if(body.action==="verify_otp"){const proof=await verifySigningOtp(row.id,String(body.otp??""));return NextResponse.json(proof?{proof}:{error:"Invalid or expired code. Request a new code if needed."},{status:proof?200:403,headers:{"Cache-Control":"no-store"}});}if(body.action!=="send_otp")return NextResponse.json({error:"Invalid action."},{status:400});
    const sent=await sendSigningOtp(row.id,row.signer_email);
    return NextResponse.json(sent?{ok:true}:{error:"Please wait before requesting another code."},{status:sent?200:429});
   }catch(error){console.error("Signing OTP send failed",{message:error instanceof Error?error.message:"Unknown error"});return NextResponse.json({error:"Unable to send verification code. Try again later."},{status:503});}
@@ -52,8 +53,8 @@ export async function POST(request:Request,{params}:Context){
  if(!bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return NextResponse.json({error:"Invalid PNG signature."},{status:415});
  try{const probe=await PDFDocument.create();await probe.embedPng(bytes);}catch{return NextResponse.json({error:"Signature PNG could not be decoded."},{status:415});}
  let emailVerifiedAt:string|null;
- try{emailVerifiedAt=await consumeSigningOtp(row.id,String(form.get("otp")??""));}catch{return NextResponse.json({error:"Email verification unavailable."},{status:503});}
- if(!emailVerifiedAt)return NextResponse.json({error:"Invalid, expired or used verification code. Request a new code if needed."},{status:403});
+ try{emailVerifiedAt=await consumeSigningOtp(row.id,String(form.get("verification_proof")??""));}catch{return NextResponse.json({error:"Email verification unavailable."},{status:503});}
+ if(!emailVerifiedAt)return NextResponse.json({error:"Verification expired or already used. Request and verify a new code."},{status:403});
  const path=`signatures/${row.owner_id}/${randomUUID()}-signed.png`;
  const storage=getSupabaseAdmin().storage.from(bucket);
  const {error:uploadError}=await storage.upload(path,bytes,{contentType:"image/png",upsert:false});

@@ -2,7 +2,7 @@ import {PDFDocument,StandardFonts,rgb} from "pdf-lib";
 import {admin,publicDeal,owner,jsonError} from "@/lib/deal-room";
 import {dealVerified} from "@/lib/deal-otp";
 export const runtime="nodejs";
-export async function GET(request:Request,{params}:{params:Promise<{shareToken:string}>}){
+export async function POST(request:Request,{params}:{params:Promise<{shareToken:string}>}){
  try{
  const deal=await publicDeal((await params).shareToken);
  if(!deal)return jsonError("Deal unavailable.",404);
@@ -11,6 +11,8 @@ export async function GET(request:Request,{params}:{params:Promise<{shareToken:s
  const [{data:events,error},{data:items,error:itemError}]=await Promise.all([admin().from("audit_log").select("*").eq("deal_id",deal.id).order("created_at").order("id").limit(501),admin().from("deal_items").select("*").eq("deal_id",deal.id)]);
  if(error||itemError){const failure=error||itemError;console.error("Audit certificate query failed",{code:failure?.code,message:failure?.message});return jsonError(failure?.code==="42703"||failure?.code==="PGRST204"?"Audit certificate database migration required: apply 202612070003 and 202612070004.":"Audit evidence unavailable.",503);}
  if((events||[]).length>500)return jsonError("Audit report exceeds current export limit.",409);
+ const snapshot=await request.json().catch(()=>null);
+ if(!Array.isArray(snapshot?.eventIds)||snapshot.eventIds.length!==(events||[]).length||snapshot.eventIds.some((id:unknown,index:number)=>id!==(events||[])[index]?.id))return jsonError("Audit history has changed. Refresh the workspace and download again.",409);
  const pdf=await PDFDocument.create(),font=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold),mono=await pdf.embedFont(StandardFonts.Courier);
  const blue=rgb(.145,.388,.922),ink=rgb(.10,.16,.25),muted=rgb(.32,.39,.48),border=rgb(.86,.89,.93),light=rgb(.96,.97,.99),green=rgb(.04,.42,.27);
  const W=595,H=842,M=32,C=531;

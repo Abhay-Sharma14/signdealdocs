@@ -12,5 +12,5 @@ export async function POST(request:Request,{params}:{params:Promise<{shareToken:
  return proof?Response.json({proof},{headers:{"Cache-Control":"no-store"}}):jsonError("Invalid or expired verification code.",403);
  }
  return jsonError("Invalid action.",400);
- }catch{return jsonError("Verification unavailable. Try again later.",503);}
+ }catch(error){console.error("Deal OTP failed",{message:error instanceof Error?error.message:"Unknown error"});return jsonError("Verification unavailable. Try again later.",503);}
 }

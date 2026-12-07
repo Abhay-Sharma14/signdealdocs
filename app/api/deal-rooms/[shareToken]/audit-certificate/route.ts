@@ -3,12 +3,13 @@ import {admin,publicDeal,owner,jsonError} from "@/lib/deal-room";
 import {dealVerified} from "@/lib/deal-otp";
 export const runtime="nodejs";
 export async function GET(request:Request,{params}:{params:Promise<{shareToken:string}>}){
+ try{
  const deal=await publicDeal((await params).shareToken);
  if(!deal)return jsonError("Deal unavailable.",404);
  const user=await owner(request);
  if(user?.id!==deal.user_id&&!await dealVerified(request,deal.id))return jsonError("Verify your email before downloading.",403);
- const [{data:events,error},{data:items,error:itemError}]=await Promise.all([admin().from("audit_log").select("id,action,created_at,evidence,chain_seq,event_hash,previous_hash").eq("deal_id",deal.id).order("created_at").limit(501),admin().from("deal_items").select("title,original_sha256,signed_sha256,signature_sha256").eq("deal_id",deal.id)]);
- if(error||itemError)return jsonError("Audit evidence unavailable.",503);
+ const [{data:events,error},{data:items,error:itemError}]=await Promise.all([admin().from("audit_log").select("*").eq("deal_id",deal.id).order("created_at").limit(501),admin().from("deal_items").select("*").eq("deal_id",deal.id)]);
+ if(error||itemError){const failure=error||itemError;console.error("Audit certificate query failed",{code:failure?.code,message:failure?.message});return jsonError(failure?.code==="42703"||failure?.code==="PGRST204"?"Audit certificate database migration required: apply 202612070003 and 202612070004.":"Audit evidence unavailable.",503);}
  if((events||[]).length>500)return jsonError("Audit report exceeds current export limit.",409);
  const pdf=await PDFDocument.create(),font=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold);
  let page=pdf.addPage([595,842]),y=790;
@@ -20,4 +21,5 @@ export async function GET(request:Request,{params}:{params:Promise<{shareToken:s
  for(const e of events||[]){line(e.action+" | "+e.id,true);line(new Intl.DateTimeFormat("en-US",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Kolkata"}).format(new Date(e.created_at))+" IST | "+e.created_at+" UTC");if(e.action==="signed"){line("Consent: "+(e.evidence?.consent===true?"Recorded":"Not recorded"));line("Email verification: "+(e.evidence?.email_verified===true?"Recorded":"Not recorded"));}line("Chain sequence: "+(e.chain_seq??"Historical / unchained"));if(e.event_hash){line("Event SHA-256: "+e.event_hash);line("Previous SHA-256: "+(e.previous_hash||"Genesis"));}}
  line("This report records stored evidence. It does not independently verify bank payment, legal identity, document integrity or audit chain integrity. Historical events may be unchained.",true);
  const bytes=await pdf.save();return new Response(new Uint8Array(bytes),{headers:{"Content-Type":"application/pdf","Content-Disposition":"attachment; filename=SignDealDocs-Audit-Certificate.pdf","Cache-Control":"no-store, private"}});
+ }catch(error){console.error("Audit certificate generation failed",error instanceof Error?error.message:"Unknown error");return jsonError("Audit certificate generation failed. Check server logs.",500);}
 }

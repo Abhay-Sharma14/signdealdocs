@@ -5,10 +5,12 @@ type C={params:Promise<{shareToken:string}>};
 export async function GET(_request:Request,{params}:C){
  const {shareToken}=await params;const deal=await publicDeal(shareToken);
  if(!deal)return jsonError("Deal link unavailable or expired.",404);
- const [{data:items,error},{data:events}]=await Promise.all([
+ const [{data:items,error},{data:events,error:eventsError}]=await Promise.all([
   admin().from("deal_items").select("id,type,title,pdf_url,signed_pdf_url,status,sort_order,signed_sha256").eq("deal_id",deal.id).order("sort_order"),
-  admin().from("audit_log").select("id,action,created_at,evidence").eq("deal_id",deal.id).order("created_at",{ascending:true}).limit(500)
+  admin().from("audit_log").select("id,action,created_at,evidence").eq("deal_id",deal.id).order("created_at",{ascending:true}).order("id").limit(501)
  ]);
+ if(eventsError)return jsonError("Could not load audit events.",503);
+ if((events||[]).length>500)return jsonError("Audit history exceeds current display limit.",409);
  if(error)return jsonError("Could not load deal items. Apply migration.",500);
  const uploadItemIds=(items||[]).filter(item=>item.type==="file_request").map(item=>item.id);
  const {data:uploadedRows,error:uploadsError}=uploadItemIds.length?await admin().from("deal_uploads").select("id,deal_item_id,file_name").in("deal_item_id",uploadItemIds).order("created_at",{ascending:false}).limit(100):{data:[],error:null};

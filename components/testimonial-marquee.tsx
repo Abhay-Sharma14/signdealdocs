@@ -2,7 +2,7 @@ import Link from "next/link";
 import {testimonials} from "@/lib/testimonials";
 
 const avatarColors:Record<string,string>={
- indigo:"bg-indigo-100 text-indigo-700",
+ indigo:"bg-blue-100 text-blue-700",
  green:"bg-emerald-100 text-emerald-700",
  rose:"bg-rose-100 text-rose-700",
  amber:"bg-amber-100 text-amber-700",
@@ -18,7 +18,7 @@ export function TestimonialMarquee(){
   </div>
   <div className="testimonial-marquee-mask overflow-hidden" aria-label="SignDealDocs early-access benefits">
    <div className="testimonial-marquee-track flex w-max gap-4 py-2">
-    {cards.map((item,index)=><article key={`${item.name}-${index}`} aria-hidden={index>=testimonials.length} className="flex w-[280px] shrink-0 flex-col justify-between rounded-2xl border border-indigo-100 bg-white p-5 shadow-sm sm:w-[340px] sm:p-6">
+    {cards.map((item,index)=><article key={`${item.name}-${index}`} aria-hidden={index>=testimonials.length} className="flex w-[280px] shrink-0 flex-col justify-between rounded-2xl border border-blue-100 bg-white p-5 shadow-sm sm:w-[340px] sm:p-6">
      <p className="text-sm leading-7 text-slate-700">{item.quote}</p>
      <footer className="mt-5 flex items-center gap-3">
       <span aria-hidden="true" className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${avatarColors[item.color]??avatarColors.indigo}`}>{item.initials}</span>
@@ -27,6 +27,6 @@ export function TestimonialMarquee(){
     </article>)}
    </div>
   </div>
-  <div className="mt-8 text-center"><Link href="/login" className="inline-flex items-center justify-center rounded-full bg-indigo-600 px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600">Join our early access program <span aria-hidden="true" className="ml-2">→</span></Link><p className="mt-2 text-xs text-slate-500">Create an account to explore SignDealDocs.</p></div>
+  <div className="mt-8 text-center"><Link href="/login" className="inline-flex items-center justify-center rounded-full bg-blue-600 px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Join our early access program <span aria-hidden="true" className="ml-2">→</span></Link><p className="mt-2 text-xs text-slate-500">Create an account to explore SignDealDocs.</p></div>
  </section>;
 }

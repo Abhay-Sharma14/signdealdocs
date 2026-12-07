@@ -37,7 +37,7 @@ export async function POST(request:Request,{params}:Context){
   try{const body=await request.json();if(body.action!=="send_otp")return NextResponse.json({error:"Invalid action."},{status:400});
    const sent=await sendSigningOtp(row.id,row.signer_email);
    return NextResponse.json(sent?{ok:true}:{error:"Please wait before requesting another code."},{status:sent?200:429});
-  }catch{return NextResponse.json({error:"Unable to send verification code. Try again later."},{status:503});}
+  }catch(error){console.error("Signing OTP send failed",{message:error instanceof Error?error.message:"Unknown error"});return NextResponse.json({error:"Unable to send verification code. Try again later."},{status:503});}
  }
  const length=Number(request.headers.get("content-length")??"0");
  if(length>600_000)return NextResponse.json({error:"Signature too large."},{status:413});

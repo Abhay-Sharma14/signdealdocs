@@ -11,7 +11,7 @@ export function SiteFooter({tagline="The white-label client portal for modern ag
      <p className="mt-2 max-w-xs text-xs leading-relaxed text-slate-500 sm:text-sm">{tagline}</p>
     </div>
     <nav aria-label="Footer navigation" className="flex flex-col items-end gap-3 text-right text-xs font-medium text-slate-600 sm:flex-row sm:flex-wrap sm:justify-end sm:gap-x-5 sm:gap-y-2 sm:text-sm">
-     <a href="mailto:hello@signdealdocs.com" className="hover:text-indigo-700">{contactLabel}</a>
+     <Link href="/about" className="hover:text-indigo-700">About us</Link><a href="mailto:hello@signdealdocs.com" className="hover:text-indigo-700">{contactLabel}</a>
      <Link href="/privacy" className="hover:text-indigo-700">Privacy Policy</Link>
      <Link href="/terms" className="hover:text-indigo-700">Terms of Service</Link>
     </nav>

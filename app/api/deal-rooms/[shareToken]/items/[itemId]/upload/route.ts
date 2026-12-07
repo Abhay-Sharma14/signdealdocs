@@ -1,3 +1,4 @@
+import {dealVerified} from "@/lib/deal-otp";
 import {agencySender,emailUrl,emailCard} from "@/lib/transactional-email";
 import {randomUUID} from "node:crypto";
 import {admin,BUCKET,publicDeal,jsonError,urlFor} from "@/lib/deal-room";
@@ -7,6 +8,7 @@ type C={params:Promise<{shareToken:string;itemId:string}>};
 export async function POST(request:Request,{params}:C){
  const {shareToken,itemId}=await params;const deal=await publicDeal(shareToken);
  if(!deal)return jsonError("Link expired or revoked.",404);
+ if(!await dealVerified(request,deal.id))return jsonError("Verify your email before continuing.",403);
  if(Number(request.headers.get("content-length")||0)>10_000_000)return jsonError("File exceeds 8 MB.",413);
  const {data:item}=await admin().from("deal_items").select("*").eq("id",itemId).eq("deal_id",deal.id).eq("type","file_request").maybeSingle();
  if(!item)return jsonError("File request unavailable.",404);

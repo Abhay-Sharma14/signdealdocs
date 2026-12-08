@@ -40,7 +40,7 @@ export async function POST(request:Request){
  if(!paid){
   const {count,error:countError}=await admin().from("deals").select("id",{count:"exact",head:true}).eq("user_id",user.id);
   if(countError)return jsonError("Could not check Starter plan limit.",503);
-  if((count||0)>=3)return jsonError("Upgrade required",403);
+  if((count||0)>=3)return jsonError("Deal Room creation limit reached. Upgrade or wait for your next monthly allowance if eligible.",403);
 
  }
  const proposal=form.get("proposal"),contract=form.get("contract");

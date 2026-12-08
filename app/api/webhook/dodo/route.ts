@@ -17,10 +17,11 @@ const makeHandler=()=>Webhooks({
   if(existing?.user_id&&userId&&existing.user_id!==userId)throw Error("Subscription owner mismatch");
   userId=existing?.user_id||userId;
   if(!userId)throw Error("No linked billing user");
-  const configured=meta?.plan==="pro"?process.env.DODO_PRO_PRODUCT_ID:meta?.plan==="agency"?process.env.DODO_AGENCY_PRODUCT_ID:null;
   const productId=typeof data.product_id==="string"?data.product_id:null;
-  if(event.type==="subscription.active"&&(!configured||productId&&productId!==configured))throw Error("Unknown subscription product");
-  const plan=event.type==="subscription.cancelled"?"starter":event.type==="subscription.on_hold"?"past_due":meta?.plan;
+  const products=[{id:process.env.DODO_PRO_PRODUCT_ID,plan:"pro",interval:"monthly"},{id:process.env.DODO_PRO_ANNUAL_PRODUCT_ID,plan:"pro",interval:"annual"},{id:process.env.DODO_AGENCY_PRODUCT_ID,plan:"agency",interval:"monthly"},{id:process.env.DODO_AGENCY_ANNUAL_PRODUCT_ID,plan:"agency",interval:"annual"}];
+  const matched=products.filter(p=>p.id&&p.id===productId);
+  if(event.type==="subscription.active"&&(matched.length!==1||(meta?.plan!=null&&meta.plan!==matched[0].plan)||(meta?.interval!=null&&meta.interval!==matched[0].interval)))throw Error("Unknown or inconsistent subscription product");
+  const plan=event.type==="subscription.cancelled"?"starter":event.type==="subscription.on_hold"?"past_due":matched[0]?.plan;
   if(plan!=="starter"&&plan!=="past_due"&&plan!=="pro"&&plan!=="agency")throw Error("Unknown plan");
   const {error}=await admin().from("billing_profiles").upsert({user_id:userId,plan,dodo_subscription_id:subscription,dodo_customer_id:typeof data.customer_id==="string"?data.customer_id:null,subscription_status:event.type.split(".")[1],cancel_at_period_end:event.type==="subscription.cancelled"?false:typeof data.cancel_at_next_billing_date==="boolean"?data.cancel_at_next_billing_date:existing?.cancel_at_period_end===true,current_period_end:typeof data.next_billing_date==="string"?data.next_billing_date:existing?.current_period_end||null,billing_provider:"dodo",updated_at:new Date().toISOString()},{onConflict:"user_id"});
   if(error)throw error;

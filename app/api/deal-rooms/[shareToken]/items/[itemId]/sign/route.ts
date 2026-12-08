@@ -24,13 +24,29 @@ export async function POST(request:Request,{params}:C){
  try{
   const pdf=await PDFDocument.load(original);
   const image=await pdf.embedPng(png);
-  const page=pdf.getPage(pdf.getPageCount()-1);
-  const font=await pdf.embedFont(StandardFonts.Helvetica);
-  const w=Math.min(150,page.getWidth()-48),h=50,x=page.getWidth()-w-24,y=65;
-  page.drawRectangle({x:x-4,y:y-29,width:w+8,height:h+55,color:rgb(1,1,1)});
-  page.drawImage(image,{x,y,width:w,height:h});
-  const stamp=`Signed by ${deal.client_name.normalize("NFKD").replace(/[^\x20-\x7e]/g,"?").slice(0,65)} on ${new Date().toISOString()}`;
-  page.drawText(stamp,{x:Math.max(12,x-20),y:y-15,font,size:7,color:rgb(.12,.16,.25),maxWidth:page.getWidth()-24});
+  // Preserve every original page, including its footer and page numbering.
+  const page=pdf.addPage([595,842]);
+  const font=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold);
+  const blue=rgb(.145,.388,.922),ink=rgb(.12,.16,.25),muted=rgb(.35,.4,.48);
+  const clean=(s:string)=>s.replace(/[—–]/g,"-").normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^\x20-\x7e]/g,"?");
+  let y=680;
+  function field(label:string,value:string){page.drawText(label,{x:44,y,font:bold,size:10,color:muted});y-=19;let line="";for(const word of clean(value).split(/\s+/)){for(const ch of (line?" ":"")+word){if(font.widthOfTextAtSize(line+ch,11)>507){page.drawText(line,{x:44,y,font,size:11,color:ink});y-=15;line="";}line+=ch;}}if(line){page.drawText(line,{x:44,y,font,size:11,color:ink});y-=15;}y-=18;}
+  page.drawRectangle({x:0,y:832,width:595,height:10,color:blue});
+  page.drawText("SignDealDocs",{x:44,y:785,font:bold,size:20,color:blue});
+  page.drawText("Electronic Signature Record",{x:44,y:745,font:bold,size:24,color:ink});
+  page.drawText("Supplement to the original agreement",{x:44,y:720,font,size:11,color:muted});
+  field("Document",String(item.title||"Service Agreement").slice(0,250));
+  field("Signed by",String(deal.client_name).slice(0,250));
+  field("Email",String(deal.client_email).slice(0,250));
+  field("Signed at (UTC)",new Date().toISOString());
+  field("Verification","Email OTP verified; electronic signing consent recorded.");
+  const boxY=Math.max(100,y-112);
+  page.drawRectangle({x:44,y:boxY,width:507,height:105,color:rgb(.97,.98,.99),borderColor:rgb(.85,.88,.92),borderWidth:1});
+  const scale=Math.min(220/image.width,70/image.height);
+  page.drawImage(image,{x:60,y:boxY+22,width:image.width*scale,height:image.height*scale});
+  page.drawText("Client electronic signature",{x:60,y:boxY+8,font,size:9,color:muted});
+  page.drawLine({start:{x:44,y:52},end:{x:551,y:52},color:rgb(.85,.88,.92),thickness:.7});
+  page.drawText("Signature record | Original document pages preserved",{x:44,y:34,font,size:9,color:muted});
   pdf.setSubject("Electronically signed via SignDealDocs Deal Room");
   signed=await pdf.save();
  }catch{return jsonError("Could not process contract or signature.",415);}

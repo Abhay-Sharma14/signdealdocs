@@ -26,12 +26,12 @@ function visitorCurrency():Currency{
 }
 function subscribeVisitor(){return ()=>{};}
 function serverCurrency():Currency{return "USD";}
-export function IndiaPricing({plan,monthlyLabel="/mo"}:{plan:Plan;monthlyLabel?:string}){
+export function IndiaPricing({plan,monthlyLabel="/mo",interval="monthly"}:{plan:Plan;monthlyLabel?:string;interval?:"monthly"|"annual"}){
  const pathname=usePathname();
  const visitor=useSyncExternalStore(subscribeVisitor,visitorCurrency,serverCurrency);
  const currency=/^\/(fr|de)(?:\/|$)/.test(pathname||"")?"EUR":/^\/ja(?:\/|$)/.test(pathname||"")?"JPY":visitor;
- const usd=usdPrices[plan];
- const amount=currency==="INR"?indiaPrices[plan]:Math.round(usd*rates[currency]);
- const display=new Intl.NumberFormat(currency==="INR"?"en-IN":currency==="JPY"?"ja-JP":currency==="EUR"?"de-DE":"en-US",{style:"currency",currency,maximumFractionDigits:0}).format(amount);
- return <div><p className="mt-4 break-words text-4xl font-extrabold">{display}<span className="ml-1 text-sm font-medium text-slate-500">{monthlyLabel}</span></p>{currency!=="USD"&&plan!=="starter"&&<p className="mt-2 text-xs leading-5 text-slate-500">Estimated local price. Billed in USD via Dodo Payments (${usd} USD). Actual conversion and taxes may vary.</p>}</div>;
+ const usd=usdPrices[plan]*(interval==="annual"?.9:1);
+ const amount=currency==="INR"?indiaPrices[plan]*(interval==="annual"?.9:1):usd*rates[currency];
+ const display=new Intl.NumberFormat(currency==="INR"?"en-IN":currency==="JPY"?"ja-JP":currency==="EUR"?"de-DE":"en-US",{style:"currency",currency,maximumFractionDigits:currency==="USD"?2:0}).format(amount);
+ return <div><p className="mt-4 break-words text-4xl font-extrabold">{display}<span className="ml-1 text-sm font-medium text-slate-500">{monthlyLabel}{interval==="annual"&&plan!=="starter"?" equivalent":""}</span></p>{interval==="annual"&&plan!=="starter"&&<p className="mt-2 text-xs text-slate-600">${(usdPrices[plan]*12*.9).toFixed(2)} USD billed annually</p>}{currency!=="USD"&&plan!=="starter"&&<p className="mt-2 text-xs leading-5 text-slate-500">Estimated local price. Billed in USD via Dodo Payments (${(interval==="annual"?usdPrices[plan]*12*.9:usd).toFixed(2)} USD). Actual conversion and taxes may vary.</p>}</div>;
 }

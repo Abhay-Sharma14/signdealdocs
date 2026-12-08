@@ -11,13 +11,13 @@ export async function GET(request:Request){
   const ctx=await context(request);if(!ctx)return jsonError("Sign in required.",401);
   const {data,error}=await admin().from("team_members").select("id,member_email,role,created_at").eq("agency_id",ctx.user.id).order("created_at",{ascending:true});
   if(error)return jsonError("Team members unavailable. Apply team migration.",503);
-  return Response.json({plan:ctx.plan,limit:ctx.plan==="agency"?10:ctx.plan==="pro"?3:1,members:data||[],owner_email:ctx.user.email},{headers:{"Cache-Control":"no-store"}});
+  return Response.json({plan:ctx.plan,limit:ctx.plan==="agency"?3:1,members:data||[],owner_email:ctx.user.email},{headers:{"Cache-Control":"no-store"}});
  }catch{return jsonError("Team settings unavailable.",503);}
 }
 export async function POST(request:Request){
  try{
   const ctx=await context(request);if(!ctx)return jsonError("Sign in required.",401);
-  if(ctx.plan!=="pro"&&ctx.plan!=="agency")return jsonError("Upgrade required",403);
+  if(ctx.plan!=="agency")return jsonError("Upgrade required",403);
   let body:unknown;try{body=await request.json();}catch{return jsonError("Invalid JSON.",400);}
   if(!body||typeof body!=="object")return jsonError("Invalid request.",400);
   const input=body as Record<string,unknown>;

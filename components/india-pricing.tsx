@@ -25,11 +25,12 @@ function visitorCurrency():Currency{
  return "USD";
 }
 function subscribeVisitor(){return ()=>{};}
-function serverCurrency():Currency{return "USD";}
+function serverCurrency():Currency|null{return null;}
 export function IndiaPricing({plan,monthlyLabel="/mo",interval="monthly"}:{plan:Plan;monthlyLabel?:string;interval?:"monthly"|"annual"}){
  const pathname=usePathname();
  const visitor=useSyncExternalStore(subscribeVisitor,visitorCurrency,serverCurrency);
  const currency=/^\/(fr|de)(?:\/|$)/.test(pathname||"")?"EUR":/^\/ja(?:\/|$)/.test(pathname||"")?"JPY":visitor;
+ if(currency===null)return <div aria-busy="true" aria-label="Loading local price"><div className="mt-4 h-10 w-36 animate-pulse rounded-md bg-slate-200"/>{plan!=="starter"&&<div className="mt-2 h-10 w-full animate-pulse rounded bg-slate-100"/>}</div>;
  const usd=usdPrices[plan]*(interval==="annual"?.9:1);
  const amount=currency==="INR"?indiaPrices[plan]*(interval==="annual"?.9:1):usd*rates[currency];
  const display=new Intl.NumberFormat(currency==="INR"?"en-IN":currency==="JPY"?"ja-JP":currency==="EUR"?"de-DE":"en-US",{style:"currency",currency,maximumFractionDigits:currency==="USD"?2:0}).format(amount);

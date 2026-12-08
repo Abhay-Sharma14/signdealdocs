@@ -166,7 +166,7 @@ export function AgencyDealRoom({token}:{token:string}){
      {deal.logo_url?<Image unoptimized width={44} height={44} src={deal.logo_url} alt={`${brand} logo`} className="h-11 w-11 rounded-xl border border-slate-100 object-contain p-1"/>:<div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-lg font-extrabold text-white shadow-sm" style={{backgroundColor:color}}>{brand.slice(0,1).toUpperCase()}</div>}
      <div className="min-w-0"><p className="truncate text-base font-extrabold tracking-tight sm:text-lg">{brand}</p><p className="hidden text-xs text-slate-500 sm:block">Agency client experience</p></div>
     </div>
-    <span className="shrink-0 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-2 text-[10px] font-semibold text-slate-600 sm:px-4 sm:text-xs">{proof?"✓ Email verified":"Secure Client Portal"}</span>
+    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-[10px] font-semibold text-emerald-800 sm:px-4 sm:text-xs"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 shrink-0"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/>{proof?<path d="m9 12 2 2 4-4"/>:<><rect x="9" y="11" width="6" height="5" rx="1"/><path d="M10 11V9a2 2 0 0 1 4 0v2"/></>}</svg>{proof?"Email verified":"Secure Client Portal"}</span>
    </div>
   </header>
   <main ref={scrollRef} className="mx-auto min-h-0 w-full max-w-5xl flex-1 space-y-6 overflow-y-auto overscroll-contain px-6 pb-8 pt-8 sm:pt-10">
